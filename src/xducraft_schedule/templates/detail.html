@@ -1,0 +1,7 @@
+{% macro detail(value, fallback='') -%}
+    {%- if value is none -%}
+        <span class="detail-blur" style="display:inline-block;white-space:nowrap;filter:blur(6px);user-select:none">已隐藏</span>
+    {%- else -%}
+        {{ value or fallback }}
+    {%- endif -%}
+{%- endmacro %}

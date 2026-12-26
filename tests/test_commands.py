@@ -1,0 +1,226 @@
+import asyncio
+import base64
+from unittest.mock import AsyncMock, MagicMock
+
+import nonebot
+import pytest
+from nonebot.adapters.onebot.v11 import (
+    Adapter,
+    Bot,
+    GroupMessageEvent,
+    GroupUploadNoticeEvent,
+    Message,
+    MessageSegment,
+    PrivateMessageEvent,
+)
+from nonebot.message import handle_event
+from test_schedule_core import ICS, NOW, profile
+from xducraft_bot.shared import feature_gate
+from xducraft_bot.shared.configuration import set_plugin_enabled, update_config
+
+from xducraft_schedule import handlers, renderer
+
+
+def event(text, uid=10001, gid=100):
+    data = {
+        "time": 1,
+        "self_id": 12345,
+        "post_type": "message",
+        "message_id": 1,
+        "user_id": uid,
+        "message": Message(text),
+        "raw_message": str(text),
+        "font": 0,
+        "sender": {"nickname": "甲", "role": "member"},
+    }
+    if gid:
+        return GroupMessageEvent(**data, message_type="group", group_id=gid, sub_type="normal")
+    return PrivateMessageEvent(**data, message_type="private", sub_type="friend")
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    adapter = MagicMock(spec=Adapter)
+    adapter.get_name.return_value = "OneBot V11"
+    adapter.config = nonebot.get_driver().config
+    bot = Bot(adapter, "12345")
+    monkeypatch.setattr(Bot, "send", AsyncMock())
+    monkeypatch.setattr(handlers, "_now", lambda: NOW)
+    monkeypatch.setattr(renderer, "render", AsyncMock(return_value=None))
+    return bot
+
+
+async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
+    async def send(message, **kw):
+        bot.send.reset_mock()
+        await handle_event(bot, event(message, **kw))
+        return bot.send.call_args.args[-1].data["text"] if bot.send.called else ""
+
+    assert not await send("/导入课表")
+    set_plugin_enabled("schedule", True)
+    assert not await send("/导入课表")
+    feature_gate.set_enabled("schedule", 100, True)
+    assert "确认" in await send("#导入课表")
+    assert "两分钟" in await send("确认")
+    receipt = {"base64": base64.b64encode(ICS.encode()).decode()}
+    monkeypatch.setattr(Bot, "get_group_file_url", AsyncMock(return_value={}), raising=False)
+    monkeypatch.setattr(Bot, "get_file", AsyncMock(return_value=receipt), raising=False)
+    notice = GroupUploadNoticeEvent(
+        self_id=12345,
+        time=1,
+        post_type="notice",
+        notice_type="group_upload",
+        user_id=10001,
+        group_id=100,
+        file={"name": "input.ics", "id": "file-id", "size": len(ICS.encode()), "busid": 0},
+    )
+    await handle_event(bot, notice.model_copy(update={"user_id": 10002}))
+    assert not bot.get_file.called
+    await handle_event(bot, notice)
+    assert "已导入 1 门" in bot.send.call_args.args[-1].data["text"]
+    assert not await send("/今日课表", gid=200)
+    assert "数学" in await send("/第1周课表")
+    assert "张老师" in await send("/课表查询 1 1")
+    assert "隐藏" in await send("/课表隐私 隐藏")
+    assert "张老师" not in await send("/今日课表")
+    assert "张老师" in await send("/今日课表", gid=None)
+    monkeypatch.setattr(
+        Bot,
+        "get_group_member_list",
+        AsyncMock(return_value=[{"user_id": 10001, "card": "群名片"}]),
+        raising=False,
+    )
+    assert "群名片" in await send("群友在上什么课", uid=10002)
+    assert "上课中" in await send(MessageSegment.at(10001) + " 在上什么课", uid=10002)
+    assert "上课中" in await send("10001在上什么课", uid=10002)
+    assert "未找到" in await send("10002在上什么课")
+    assert "没有全局" in await send("/全局课表", uid=10002)
+    assert "上课中" in await send("/全局课表", gid=None)
+    await update_config("schedule", {"global_schedule_permission": "everyone"})
+    assert "***" in await send("/全局课表", gid=None, uid=10002)
+    assert "自动取消" in await send("/翘课")
+    assert "翘课中" in await send("/群课表")
+    assert "取消" in await send("/取消翘课")
+    assert "确认" in await send("/调课 9-7 9-14")
+    assert "交换" in await send("确认")
+    assert "撤销" in await send("/撤销调课 9-14")
+    assert "调至" in await send("/调课 9-7 9-9")
+    assert "无课程" in await send("/今日课表")
+    assert "两分钟" in await send("/导入课表", gid=None)
+    segment = MessageSegment("file", {"file_id": "qq", "file": "new.ics"})
+    assert not await send(segment, gid=None, uid=10002)
+    assert "已导入" in await send(segment, gid=None)
+    assert "数学" in await send("/今日课表") and "张老师" not in await send("/今日课表")
+    assert "清除" in await send("/清除课表")
+    assert "暂无" in await send("/群课表")
+    assert not await send("无关消息")
+    assert not await send(segment)
+
+
+async def test_group_file_url_and_failed_replacement_keep_owner_and_settings(bot, monkeypatch):
+    import httpx
+
+    from xducraft_schedule import uploads
+
+    async def send(msg):
+        bot.send.reset_mock()
+        await handle_event(bot, event(msg))
+        return bot.send.call_args.args[-1].data["text"]
+
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    await send("/课表隐私 隐藏")
+    await send("/课表设置昵称 甲")
+    await send("/课表设置签名 测试签名")
+    await send("/导入课表")
+    await send("确认")
+    notice = GroupUploadNoticeEvent(
+        self_id=12345,
+        time=1,
+        post_type="notice",
+        notice_type="group_upload",
+        user_id=10001,
+        group_id=100,
+        file={"name": "table.json", "id": "json", "size": 256, "busid": 1},
+    )
+    native = {
+        "userId": 10002,
+        "show_details": True,
+        "semesterStart": "2026-09-07",
+        "courses": [{"name": "测试", "day": 1, "startTime": "8:00", "endTime": "10:00", "weeks": [1]}],
+    }
+    url = "https://file.qq.com/sample"
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=native))
+    monkeypatch.setattr(uploads.httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    monkeypatch.setattr(Bot, "get_group_file_url", AsyncMock(return_value={"url": url}), raising=False)
+    await handle_event(bot, notice)
+    user = handlers.store.load(10001)
+    assert user.table.courses[0].name == "测试" and not handlers.store.load(10002).table
+    assert not user.show_details and user.nickname == "甲" and user.signature == "测试签名"
+    assert "确认" in await send("/导入课表")
+    await send("确认")
+    bot.get_group_file_url.return_value = {"url": "http://127.0.0.1/file"}
+    await handle_event(bot, notice)
+    assert "无法使用" in bot.send.call_args.args[-1].data["text"]
+    assert handlers.store.load(10001) == user
+    assert "确认" in await send("/导入课表")
+    assert "取消" in await send("取消")
+    assert handlers.store.load(10001) == user
+
+
+@pytest.mark.parametrize("action", ["clear", "new_first", "old_first", "new_failed"])
+async def test_stale_upload_never_restores_or_overwrites_a_later_action(bot, monkeypatch, action):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    handlers.store.save(profile())
+    started = {name: asyncio.Event() for name in ("old", "new")}
+    finished = {name: asyncio.Event() for name in started}
+
+    async def read_file(bot, event):
+        name = event.message[0].data["file_id"]
+        started[name].set()
+        await finished[name].wait()
+        if name == "new" and action == "new_failed":
+            raise ValueError("文件无效")
+        return profile().table.model_copy(update={"table_name": name})
+
+    monkeypatch.setattr(handlers, "receive_file", read_file)
+
+    async def begin(name, gid):
+        await handle_event(bot, event("/导入课表", gid=gid))
+        if gid:
+            await handle_event(bot, event("确认", gid=gid))
+        upload = MessageSegment("file", {"file_id": name, "file": name + ".ics"})
+        task = asyncio.create_task(handle_event(bot, event(upload, gid=gid)))
+        await asyncio.wait_for(started[name].wait(), 3)
+        return task
+
+    old = await begin("old", None)
+    if action == "clear":
+        await handle_event(bot, event("/清除课表"))
+        finished["old"].set()
+        await old
+        assert handlers.store.load(10001).table is None
+    else:
+        new = await begin("new", 100)
+        if action == "old_first":
+            finished["old"].set()
+            await old
+            assert handlers.store.load(10001).table == profile().table
+        finished["new"].set()
+        await new
+        finished["old"].set()
+        await old
+        expected = profile().table.table_name if action == "new_failed" else "new"
+        assert handlers.store.load(10001).table.table_name == expected
+    successes = [str(c.args[-1]) for c in bot.send.call_args_list if "已导入" in str(c.args[-1])]
+    assert len(successes) == (1 if action in ("old_first", "new_first") else 0)
+
+
+async def test_image_sent_as_onebot_segment(bot):
+    set_plugin_enabled("schedule", True)
+    renderer.render.return_value = b"example image"
+    await handle_event(bot, event("/课表帮助", gid=None))
+    image = bot.send.call_args.args[-1]
+    assert image.type == "image" and image.data["file"].startswith("base64://")

@@ -1,0 +1,645 @@
+{# Adapted from @Temmie Schedule-Plugin (schedule-template.html), GPL-3.0-only. #}
+{% from "detail.html" import detail %}
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>群友在上什么课?</title>
+    <style>
+        @font-face {
+            font-family: 'ScheduleFont';
+            src: url('{{ _fontInlineUrl }}') format('{{ _fontFormat }}');
+            font-weight: normal;
+            font-style: normal;
+        }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'ScheduleFont', 'Unifont', 'Microsoft YaHei', sans-serif;
+            background: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: {{ canvasWidth  or  1080 }}px;
+        }
+        .container {
+            width: 100%;
+            background: white;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            position: relative;
+        }
+        .header {
+            padding: 40px 30px 20px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 48px;
+            font-weight: normal;
+            color: #333;
+            display: inline-block;
+            background: rgba(0, 137, 123, 0.35);
+            padding: 10px 40px;
+            border-radius: 60px;
+            margin-bottom: 20px;
+            letter-spacing: 2px;
+        }
+        .header .subtitle {
+            font-size: 20px;
+            color: #666;
+            margin-top: 10px;
+        }
+        .header .subtitle span {
+            background: #00897B;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 30px;
+            margin: 0 4px;
+        }
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            padding: 20px 30px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e9edf2;
+            flex-wrap: wrap;
+        }
+        .stat-item {
+            background: white;
+            border-radius: 40px;
+            padding: 8px 24px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.02);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid #dee2e6;
+        }
+        .stat-value {
+            font-size: 26px;
+            font-weight: bold;
+            color: #00897B;
+            line-height: 1;
+        }
+        .stat-label {
+            font-size: 16px;
+            color: #495057;
+        }
+        .members-list {
+            padding: 20px 30px;
+            display: grid;
+            grid-template-columns: repeat(var(--member-cols, 2), 1fr);
+            gap: 16px;
+        }
+        .member-card {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            grid-template-rows: auto 1fr;
+            gap: 15px;
+            padding: 20px 15px 20px 50px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.05);
+            position: relative;
+            border: 1px solid #edf2f7;
+            width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+        .member-card.is-self {
+            border-color: #f2d85c;
+            box-shadow: 0 0 0 2px rgba(242, 216, 92, 0.45), 0 6px 18px rgba(242, 216, 92, 0.35);
+        }
+        .avatar-mask {
+            width: 100%;
+            height: 100%;
+            border-radius: inherit;
+            overflow: hidden;
+        }
+        .avatar-mask.is-blurred img {
+            filter: blur(8px);
+            transform: scale(1.25);
+        }
+        .member-name .name-blur {
+            filter: blur(8px);
+        }
+        .member-card::before,
+        .member-card::after {
+            content: "❯";
+            position: absolute;
+            left: 10px;
+            font-size: 48px;
+            line-height: 1;
+            font-weight: bold;
+            opacity: 0.3;
+            color: var(--status-color, #00897B);
+            transform: scaleX(0.8);
+        }
+        .member-card::before {
+            top: 30px;
+        }
+        .member-card::after {
+            top: 60px;
+            opacity: 0.2;
+            font-size: 56px;
+        }
+        .member-avatar {
+            position: relative;
+            width: 90px;
+            height: 90px;
+            border-radius: 25%;
+            overflow: visible;
+            flex-shrink: 0;
+            background: #f0f0f0;
+            border: 3px solid white;
+            box-shadow: 0 5px 10px rgba(0, 0, 0, 0.1);
+            grid-row: 1;
+        }
+        .member-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 25%;
+        }
+        .member-avatar.avatar-progress {
+            border: none;
+            padding: 4px;
+            background: conic-gradient(var(--ring-soft, #ECCCCC) calc((1 - var(--progress, 0)) * 360deg),
+                    var(--ring-strong, #B13333) 0);
+        }
+        .member-avatar.avatar-progress img {
+            border-radius: 20%;
+            background: #fff;
+        }
+        .member-avatar.avatar-solid {
+            border: 4px solid var(--status-color-soft, #D48F8F);
+        }
+        .member-avatar.avatar-solid img {
+            border-radius: 20%;
+        }
+        .skip-tag {
+            position: absolute;
+            top: 80%;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-top: 5px;
+            background: #ff5252c7;
+            color: white;
+            font-size: 16px;
+            padding: 4px 12px;
+            border-radius: 30px;
+            white-space: nowrap;
+            z-index: 2;
+        }
+        .member-info-right {
+            grid-column: 2;
+            grid-row: 1 / 2;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-self: stretch;
+            min-width: 0;
+            overflow: hidden;
+        }
+        .member-name {
+            font-size: 28px;
+            color: #1a202c;
+            display: block;
+            width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .member-name::before {
+            content: "‣";
+            margin-right: 8px;
+            color: #00897B;
+            font-size: 36px;
+            font-weight: bold;
+        }
+        .member-status-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 12px;
+            flex-wrap: wrap;
+        }
+        .member-status {
+            display: inline-block;
+            padding: 4px 12px;
+            text-align: center;
+            border-radius: 8px;
+            font-size: 20px;
+            font-weight: bold;
+            color: white;
+            background-color: var(--status-color, #7F7F7F);
+            min-width: 70px;
+            flex-shrink: 0;
+        }
+        .course-time-inline {
+            font-size: 18px;
+            font-weight: 500;
+            color: #4a5568;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            letter-spacing: 0.3px;
+        }
+        .member-week {
+            font-size: 18px;
+            color: #718096;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+        .course-section {
+            grid-column: 1 / -1;
+            margin-top: 0;
+        }
+        .course-info-row {
+            display: flex;
+            margin-bottom: 6px;
+            flex-wrap: wrap;
+            gap: 8px 18px;
+        }
+        .course-icon {
+            font-size: 20px;
+            flex: 0 0 auto;
+        }
+        .course-info {
+            font-size: 24px;
+            color: #2d3748;
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex: 1 1 0%;
+            min-width: 0;
+        }
+        .course-detail {
+            font-size: 20px;
+            color: #4a5568;
+            margin-bottom: 6px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 10px 20px;
+        }
+        .location-icon {
+            font-size: 20px;
+            flex: 0 0 auto;
+        }
+        .location-text {
+            flex: 1 1 0%;
+            min-width: 0;
+            word-break: break-word;
+        }
+        .remaining-time {
+            color: #bf3030;
+            font-size: 18px;
+            font-weight: bold;
+            background: #fff5f5;
+            padding: 2px 12px;
+            border-radius: 30px;
+        }
+        .course-meta {
+            margin-top: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .course-dots {
+            margin-left: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .dot-finished {
+            background: #00c86e;
+        }
+        .dot-ongoing {
+            background: #B13333;
+            width: 11px;
+            height: 11px;
+        }
+        .dot-upcoming {
+            background: #3949AB;
+        }
+        .dot-skipped {
+            background: #DB6F2D;
+        }
+        .dot-more {
+            font-size: 12px;
+            line-height: 1;
+            color: #718096;
+        }
+        .member-signature {
+            font-size: 18px;
+            color: #718096;
+            background: #f7fafc;
+            padding: 6px 12px;
+            border-radius: 30px;
+            display: inline-block;
+            margin-top: 8px;
+        }
+        .status-学期结束 {
+            --status-color: #6c757d;
+        }
+        .footer {
+            padding: 30px 30px 40px;
+            background: #f8fafc;
+            border-top: 1px solid #e9edf2;
+            text-align: center;
+            position: relative;
+        }
+        .legend {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 16px 30px;
+            margin-bottom: 16px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 18px;
+        }
+        .legend-color {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+        }
+        .dots-legend {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 8px 18px;
+            margin-top: 0;
+            font-size: 16px;
+            color: #718096;
+        }
+        .dots-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .dots-legend .dot {
+            width: 10px;
+            height: 10px;
+        }
+        .dots-legend .dot-ongoing {
+            width: 13px;
+            height: 13px;
+        }
+        .update-time {
+            font-size: 18px;
+            color: #718096;
+        }
+        .legend + .update-time, .dots-legend + .update-time {
+            margin-top: 20px;
+        }
+        .footer::after {
+            content: "";
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 60px;
+            height: 60px;
+            background: #00897B;
+            opacity: 0.3;
+            clip-path: polygon(0 0, 0% 100%, 100% 100%);
+        }
+        .footer::before {
+            content: "";
+            position: absolute;
+            bottom: 20px;
+            right: 60px;
+            width: 60px;
+            height: 60px;
+            background: #00897B;
+            opacity: 0.2;
+            clip-path: polygon(0 0, 0% 100%, 100% 100%);
+        }
+        .status-上课中 {
+            --status-color: #B13333;
+        }
+        .status-翘课中 {
+            --status-color: #DB6F2D;
+        }
+        .status-未开始 {
+            --status-color: #3949AB;
+        }
+        .status-已结束 {
+            --status-color: #379151;
+        }
+        .status-无课程 {
+            --status-color: #7F7F7F;
+        }
+        .status-分身中 {
+            --status-color: #D81B60;
+        }
+        .status-学期未开始 {
+            --status-color: #9575CD;
+        }
+        .status-学期结束 {
+            --status-color: #6c757d;
+        }
+        @keyframes pulse {
+            0% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.6;
+            }
+            100% {
+                opacity: 1;
+            }
+        }
+        @media (max-width: 700px) {
+            .footer::before, .footer::after { display: none; }
+            .footer .update-time { text-wrap: balance; line-height: 1.5; }
+            .members-list {
+                grid-template-columns: 1fr;
+            }
+            .member-card {
+                padding: 25px 20px 25px 60px;
+            }
+            .member-card::before,
+            .member-card::after {
+                left: 15px;
+            }
+            .member-avatar {
+                width: 80px;
+                height: 80px;
+            }
+            .member-name {
+                font-size: 28px;
+            }
+        }
+        .initial { display: grid; width: 100%; height: 100%; place-items: center; background: #ccece6; color: #08665d; font-size: 42px; }
+        .is-blurred .initial { filter: blur(8px); }
+        .teacher { max-width: 48%; overflow-wrap: anywhere; }
+        .course-section .muted { color: #65758b; }
+        .course-section, .course-detail, .member-signature, .profile-left, .value, .nickname, .header h1, .course-name, .course-info { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>{{ title }}</h1>
+            <div class="subtitle">
+                星期<span>{{ weekday }}</span> · 当前时间 <span>{{ currentTime }}</span>
+            </div>
+        </div>
+        <div class="stats">
+            <div class="stat-item">
+                <span class="stat-value">{{ totalMembers }}</span>
+                <span class="stat-label">有课表成员</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-value">{{ studyingCount }}</span>
+                <span class="stat-label">上课中</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-value">{{ skippingCount }}</span>
+                <span class="stat-label">翘课中</span>
+            </div>
+        </div>
+        <div class="members-list" style="--member-cols: {{ columns  or  2 }};">
+            {% for member in members %}
+            <div class="member-card{% if member.isSelf %} is-self{% endif %}" style="--status-color: {{ member.statusColor  or  '#00897B' }}; --status-color-soft: {{ member.statusColorSoft  or  '#73BEB6' }};">
+                <div class="member-avatar avatar-{{ member.avatarBorderMode }}"{% if member.avatarBorderMode == 'progress' %} style="--progress: {{ member.avatarProgress }}; --ring-strong: {{ member.ringStrong }}; --ring-soft: {{ member.ringSoft }};"{% endif %}>
+                    <div class="avatar-mask{% if member.blurAvatar %} is-blurred{% endif %}">{% if member.avatar %}<img src="{{ member.avatar }}" alt="">{% else %}<span class="initial">{{ member.nickname[:1] }}</span>{% endif %}</div>
+                    {% if member.skipStatus  and  member.status != '学期结束'  and  member.status != '学期未开始' %}
+                    <span class="skip-tag">翘课模式</span>
+                    {% endif %}
+                </div>
+                <div class="member-info-right">
+                    <div class="member-name"><span{% if member.blurNickname %} class="name-blur"{% endif %}>{{ member.nickname }}</span></div>
+                    {% if member.status != '学期结束'  and  member.status != '学期未开始' %}
+                    <div class="member-status-row">
+                        <div class="member-status status-{{ member.status }}">{{ member.status }}</div>
+                        {% if member.currentCourse  and  member.status != '已结束'  and  member.status != '学期结束' %}
+                        <span class="course-time-inline">
+                            ⏰ {% if member.overlapTimeRange %}{{ member.overlapTimeRange.startTime }} - {{ member.overlapTimeRange.endTime }}{% else %}{{ member.currentCourse.start_time }} - {{ member.currentCourse.end_time }}{% endif %}
+                        </span>
+                        {% endif %}
+                        <span class="member-week">第{{ member.currentWeek }}周{% if not member.hasSemesterStart %}*{% endif %}</span>
+                    </div>
+                    {% else %}
+                    <div class="member-status-row">
+                        {% if member.status == '学期未开始' %}
+                        <div class="member-status status-学期未开始">学期未开始</div>
+                        <span class="member-week">{{ member.semesterStartDate }} 开学</span>
+                        {% else %}
+                        <div class="member-status status-学期结束">学期结束</div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="course-section">
+                    {% if member.status == '学期未开始' %}
+                    <div class="course-info-row">
+                        <span class="course-icon" style="color: #999;">📅</span>
+                        <span class="course-info muted">新学期尚未开始，{{ member.semesterStartDate }} 开学</span>
+                    </div>
+                    {% if member.signature %}
+                    <div class="member-signature">💭 {{ member.signature }}</div>
+                    {% endif %}
+                    {% elif member.status == '学期结束' %}
+                    <div class="course-info-row">
+                        <span class="course-icon" style="color: #999;">📅</span>
+                        <span class="course-info muted">本学期课程已结束，请重新更新课表</span>
+                    </div>
+                    {% if member.signature %}
+                    <div class="member-signature">💭 {{ member.signature }}</div>
+                    {% endif %}
+                    {% elif member.status == '已结束' %}
+                    <div class="course-info-row">
+                        <span class="course-icon" style="color: #999;">📅</span>
+                        <span class="course-info muted">今日课程已上完，好好休息~</span>
+                    </div>
+                    {% if member.signature %}
+                    <div class="member-signature">💭 {{ member.signature }}</div>
+                    {% endif %}
+                    {% else %}
+                    {% if member.currentCourse %}
+                    <div class="course-info-row">
+                        <span class="course-icon">📖</span>
+                        <div class="course-info">{{ member.courseLabel }}</div>
+                    </div>
+                    <div class="course-detail">
+                        <span class="location-icon">📍</span>
+                        <span class="location-text">{{ detail(member.locationLabel) }}</span>
+                        {% if member.teacherLabel != '' %}<span class="teacher">{{ detail(member.teacherLabel) }}</span>{% endif %}
+                    </div>
+                    {% else %}
+                    <div class="course-info-row">
+                        <span class="course-icon" style="color: #aaa;">📅</span>
+                        <span class="course-info muted">今日暂无课程安排</span>
+                    </div>
+                    {% endif %}
+                    {% if member.status == '无课程' %}
+                    {% if member.signature %}
+                    <div class="member-signature">💭 {{ member.signature }}</div>
+                    {% endif %}
+                    {% endif %}
+                    {% endif %}
+                    {% if member.remainingTime  or  (member.courseDots  and  member.courseDots.total) %}
+                    <div class="course-meta">
+                        {% if member.remainingTime %}
+                        <span class="remaining-time">
+                            {% if member.status == '上课中'  or  member.status == '分身中'  or  member.status == '翘课中' %}⏳ 剩余: {{ member.remainingTime }}
+                            {% elif member.status == '未开始' %}⏳ 距离上课: {{ member.remainingTime }}
+                            {% endif %}
+                        </span>
+                        {% endif %}
+                        {% if member.courseDots  and  member.courseDots.total %}
+                        <span class="course-dots" title="今日共 {{ member.courseDots.total }} 节">
+                            {% if member.courseDots.hiddenPast %}<span class="dot-more">×{{ member.courseDots.hiddenPast }}</span>{% endif %}
+                            {% for dot in member.courseDots.visible %}<span class="dot dot-{{ dot }}"></span>{% endfor %}
+                            {% if member.courseDots.hiddenFuture %}<span class="dot-more">+{{ member.courseDots.hiddenFuture }}</span>{% endif %}
+                        </span>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="footer">
+            {% if legend|length > 1 %}
+            <div class="legend">
+                {% for status, color in legend %}
+                <div class="legend-item"><span class="legend-color" style="background:{{ color }}"></span>{{ status }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if dotLegend %}
+            <div class="dots-legend">
+                <span>今日课程</span>
+                {% for dot, label in dotLegend %}
+                <span class="dots-legend-item"><span class="dot dot-{{ dot }}"></span>{{ label }}</span>
+                {% endfor %}
+                {% if omittedPast %}<span>×N 省略已上课程</span>{% endif %}
+                {% if omittedFuture %}<span>+N 省略未上课程</span>{% endif %}
+            </div>
+            {% endif %}
+            <div class="update-time">XDUCraft · Design by @Temmie · {{ updateTime[:10] }}</div>
+        </div>
+    </div>
+</body>
+</html>
