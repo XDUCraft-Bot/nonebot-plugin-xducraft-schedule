@@ -1,6 +1,6 @@
 # nonebot-plugin-xducraft-schedule
 
-在 QQ 群里问“群友在上什么课”，查看已导入课表的成员、上下课倒计时和今日进度。支持 NoneBot 2.4.x、OneBot v11 和 NapCat。
+在 QQ 群里问“群友在上什么课”，查看已导入课表的成员、上下课倒计时和今日进度。支持 NoneBot 2.4.x、OneBot v11 和 Snowluma。
 
 ## 安装
 

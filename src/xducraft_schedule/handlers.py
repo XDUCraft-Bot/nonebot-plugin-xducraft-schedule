@@ -218,11 +218,8 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
         return "群文件对全群可见，建议私聊导入。回复“确认”继续群内上传，或“取消”。"
     if command != "上传":
         _wait(key, "上传")
-        return (
-            "请在两分钟内发送 ICS 或原生 JSON 文件（最多 2 MiB），发送“取消”退出。\n"
-            "新课表会替换旧课表并清空个人调课。群友可查上课状态，全局课表可跨群查看。"
-        )
-    _cancel(key)  # NapCat can deliver both a file segment and a group upload notice.
+        return "请在两分钟内发送 ICS 或原生 JSON 文件（最大 2 MiB），发送“取消”退出。"
+    _cancel(key)  # Snowluma can deliver both a file segment and a group upload notice.
     uid = event.user_id
     token = _imports[uid] = object()
     try:

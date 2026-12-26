@@ -225,6 +225,7 @@ async def test_image_sent_as_onebot_segment(bot):
     image = bot.send.call_args.args[-1]
     assert image.type == "image" and image.data["file"].startswith("base64://")
 
+
 async def test_private_file_segment_url_is_imported(bot, monkeypatch):
     from xducraft_schedule import uploads
 
@@ -239,7 +240,7 @@ async def test_private_file_segment_url_is_imported(bot, monkeypatch):
                 "file",
                 {
                     "file": "classtable.ics",
-                    "url": "http://napcat.local/file/123",
+                    "url": "http://snowluma.local/file/123",
                     "file_size": len(payload),
                 },
             ),

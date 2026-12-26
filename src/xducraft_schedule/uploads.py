@@ -22,7 +22,7 @@ def _read_file(path: str) -> bytes:
 
 
 async def _download(url: str, *, trusted_protocol: bool = False) -> bytes:
-    # This URL comes from OneBot/NapCat, not from user text.
+    # This URL comes from Snowluma/OneBot, not from user text.
     link = httpx.URL(url)
     try:
         trusted = trusted_protocol or ip_address(link.host).is_global
@@ -85,7 +85,6 @@ async def receive_file(bot: Bot, event: MessageEvent | GroupUploadNoticeEvent) -
         if len(info["base64"]) > 4 * ((MAX_BYTES + 2) // 3):
             raise ValueError("课表文件不能超过 2 MiB")
         content = base64.b64decode(info["base64"], validate=True)
-    elif info.get("file") and Path(info["file"]).is_absolute() and Path(info["file"]).is_file():
     if (
         content is None
         and info.get("file")
