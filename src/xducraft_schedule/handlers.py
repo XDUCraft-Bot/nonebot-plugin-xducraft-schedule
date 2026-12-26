@@ -273,7 +273,9 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
     elif command == "课表隐私":
         if arg not in ("显示", "隐藏"):
             current = "显示" if user.show_details else "隐藏"
-            return await _respond(bot, event, f"教师和教室：{current}\n/课表隐私 隐藏 或 /课表隐私 显示")
+            return await _respond(
+                bot, event, f"教师和教室当前{current}。\n发 /课表隐私 隐藏 或 /课表隐私 显示 切换"
+            )
         user.show_details = arg == "显示"
         reply = f"教师和教室已{arg}。"
     elif command in ("课表设置昵称", "课表设置签名"):
