@@ -224,3 +224,27 @@ async def test_image_sent_as_onebot_segment(bot):
     await handle_event(bot, event("/课表帮助", gid=None))
     image = bot.send.call_args.args[-1]
     assert image.type == "image" and image.data["file"].startswith("base64://")
+
+async def test_private_file_segment_url_is_imported(bot, monkeypatch):
+    from xducraft_schedule import uploads
+
+    set_plugin_enabled("schedule", True)
+    payload = ICS.encode()
+    monkeypatch.setattr(uploads, "_download", AsyncMock(return_value=payload))
+    await handle_event(bot, event("/导入课表", gid=None))
+    await handle_event(
+        bot,
+        event(
+            MessageSegment(
+                "file",
+                {
+                    "file": "classtable.ics",
+                    "url": "http://napcat.local/file/123",
+                    "file_size": len(payload),
+                },
+            ),
+            gid=None,
+        ),
+    )
+    assert "已导入" in bot.send.call_args.args[-1].data["text"]
+    assert handlers.store.load(10001).table is not None
