@@ -136,6 +136,9 @@ def _parse(event: Event, pending: Pending | None) -> tuple[str, str] | None:
         return "查成员", target[1] or target[2]
     if prefix is None:
         return None
+    privacy = re.fullmatch(r"课表隐私\s*[:：]?\s*(显示|隐藏)", text)
+    if privacy:
+        return "课表隐私", privacy[1]
     parts = text.split(maxsplit=1)
     if not parts:
         return None
@@ -183,7 +186,7 @@ async def _group(
     in_group = isinstance(event, GroupMessageEvent)
     superuser = aggregate and await SUPERUSER(bot, event)
     if not aggregate and not in_group:
-        raise ValueError("请在群聊中使用")
+        raise ValueError("请在群里使用")
     if aggregate and not permitted(
         config.global_schedule_permission, superuser, event.sender.role if in_group else None
     ):
@@ -195,7 +198,7 @@ async def _group(
             members = {int(row["user_id"]): row for row in rows or []}
         except (ActionFailed, ApiNotAvailable, NetworkError, asyncio.TimeoutError):
             if not aggregate:
-                raise ValueError("暂时无法获取本群成员") from None
+                raise ValueError("暂时拿不到群成员列表，请稍后再试") from None
     if command == "查成员":
         target = int(arg)
         if target not in members:
@@ -208,26 +211,26 @@ async def _group(
         profiles, members, config, now, event.user_id, global_view=aggregate, superuser=superuser
     )
     if not view["members"]:
-        raise ValueError("该成员暂无可展示的课表" if command == "查成员" else "暂无可展示的课表")
+        raise ValueError("该成员暂无课表" if command == "查成员" else "暂无课表")
     await _card(bot, event, "group", view, config, now)
 
 
 async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     if command == "导入课表" and isinstance(event, GroupMessageEvent):
         _wait(key, "确认导入")
-        return "群文件对全群可见，建议私聊导入。回复“确认”继续群内上传，或“取消”。"
+        return "回复“确认”在群里发送课表，或“取消”。建议私聊导入。"
     if command != "上传":
         _wait(key, "上传")
-        return "请在两分钟内发送 ICS 或原生 JSON 文件（最大 2 MiB），发送“取消”退出。"
+        return "请在两分钟内发送 ICS 或 JSON 文件（最大 2 MiB），发送“取消”退出。"
     _cancel(key)  # Snowluma can deliver both a file segment and a group upload notice.
     uid = event.user_id
     token = _imports[uid] = object()
     try:
         table = await asyncio.wait_for(receive_file(bot, event), timeout=20)
     except (ActionFailed, ApiNotAvailable, NetworkError, httpx.HTTPError, OSError, asyncio.TimeoutError):
-        return "无法读取文件，请重新发送 /导入课表，或改用私聊。" if _imports.get(uid) is token else ""
+        return "读取文件失败，请重新导入，或改用私聊。" if _imports.get(uid) is token else ""
     except ValueError as exc:
-        return f"{exc}。请重新发送 /导入课表。" if _imports.get(uid) is token else ""
+        return f"{exc}，请重新导入。" if _imports.get(uid) is token else ""
     finally:
         current = _imports.get(uid) is token
         if current:
@@ -242,7 +245,7 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     details = "显示" if user.show_details else "隐藏"
     return (
         f"已导入 {count} 门课，第一周从 {table.semester_start} 开始。\n"
-        f"全局课表可跨群查询。教师和教室已{details}，用 /课表隐私 修改。"
+        f"教师和教室已{details}，发 /课表隐私 可修改。"
     )
 
 
@@ -266,13 +269,13 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
         _cancel(key)
         _imports.pop(event.user_id, None)
         user.replace(None, now)
-        reply = "课表已清除，昵称、签名和隐私设置已保留。"
+        reply = "课表已清除。"
     elif command == "课表隐私":
         if arg not in ("显示", "隐藏"):
             current = "显示" if user.show_details else "隐藏"
             return await _respond(bot, event, f"教师和教室：{current}\n/课表隐私 隐藏 或 /课表隐私 显示")
         user.show_details = arg == "显示"
-        reply = f"已{arg}教师和教室，私聊查看自己时不受影响。"
+        reply = f"教师和教室已{arg}。"
     elif command in ("课表设置昵称", "课表设置签名"):
         label = command[-2:]
         limit = 20 if label == "昵称" else 30
@@ -293,7 +296,7 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
         elif command == "调课":
             parts = arg.split()
             if len(parts) != 2:
-                raise ValueError("用法：/调课 9-7 9-12")
+                raise ValueError("请按这个格式发送：/调课 9-7 9-12")
             source, target = (parse_day(p, cal, now.date()) for p in parts)
             try:
                 cal.move(source, target)

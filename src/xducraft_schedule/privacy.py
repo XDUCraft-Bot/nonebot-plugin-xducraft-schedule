@@ -173,8 +173,6 @@ def group_view(
     count = len(cards)
     columns = config.schedule_columns
     cols = int(columns) if columns != "auto" else 2 if count <= 14 else 3 if count <= 30 else 4
-    if count == 1:
-        cols = 1
     statuses = {card["status"] for card in cards}
     dots = {dot for card in cards for dot in card["courseDots"]["visible"]}
     dot_labels = {"finished": "已上完", "ongoing": "正在上", "upcoming": "未上", "skipped": "已翘课"}

@@ -29,7 +29,7 @@ def test_group_card_auto_layout_and_masked_output():
     users = [profile(10001 + i) for i in range(31)]
     users[0].nickname = "<test> & 甲"
     config = ScheduleConfig(schedule_columns="auto")
-    for size, width in [(1, 562), (14, 1080), (15, 1598), (31, 2116)]:
+    for size, width in [(1, 1080), (14, 1080), (15, 1598), (31, 2116)]:
         view = group_view(users[:size], {}, config, NOW, 10002, global_view=True, superuser=False)
         assert view["canvasWidth"] == width
         assert "<test>" not in text_view("group", view)
@@ -175,8 +175,8 @@ async def test_real_upload_preview(tmp_path, monkeypatch):
         await capture("/我的课表", "info", 800)
         await capture("/课表帮助", "help", 1080)
         await capture("群友在上什么课", "group", 1080)
-        await capture("10001在上什么课", "single", 562)
-        await capture("10005在上什么课", "empty", 562)
+        await capture("10001在上什么课", "single", 1080)
+        await capture("10005在上什么课", "empty", 1080)
         await update_config(
             "schedule", {"global_schedule_privacy": "everyone", "schedule_columns": "auto", "font": "round"}
         )

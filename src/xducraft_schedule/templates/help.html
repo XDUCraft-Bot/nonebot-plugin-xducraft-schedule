@@ -59,29 +59,30 @@
       border-radius: 30px;
     }
     .group-box {
-      padding: 20px 30px;
+      padding: 16px 30px 20px;
     }
     .group-title {
-      font-size: 28px;
+      font-size: 26px;
       color: #2d3748;
-      margin: 20px 0 10px;
+      margin: 16px 0 10px;
       padding-left: 15px;
       border-left: 6px solid #00897B;
+      line-height: 1.2;
     }
     .help-table {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 15px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
     }
     .help-item {
       flex: 1 1 calc(33.33% - 10px);
-      min-width: 250px;
+      min-width: 0;
       background: #f8fafc;
-      border-radius: 20px;
-      padding: 20px;
+      border-radius: 16px;
+      padding: 16px;
       border: 1px solid #edf2f7;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       transition: all 0.2s;
     }
     .help-item:hover {
@@ -89,14 +90,14 @@
       transform: translateY(-2px);
     }
     .help-icon {
-      width: 50px;
-      height: 50px;
+      width: 44px;
+      height: 44px;
       background: #00897B;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-right: 15px;
+      margin-right: 12px;
       color: white;
       font-size: 24px;
       font-weight: bold;
@@ -106,19 +107,24 @@
       flex: 1;
     }
     .help-title {
-      line-height: 1.25;
-      font-size: 22px;
+      line-height: 1.3;
+      font-size: 21px;
       color: #1a202c;
       margin-bottom: 5px;
       display: block;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .help-desc {
-      line-height: 1.4;
-      font-size: 16px;
+      line-height: 1.35;
+      font-size: 15px;
+      display: block;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       color: #718096;
     }
     .visibility-notice {
-      margin: 10px 30px 24px;
+      margin: 10px 30px 20px;
       padding: 18px 24px;
       border-radius: 16px;
       background: #FFF6E0;
@@ -145,7 +151,7 @@
       flex: 1;
     }
     .footer {
-      padding: 30px;
+      padding: 20px 30px;
       background: #f8fafc;
       border-top: 1px solid #e9edf2;
       text-align: center;
@@ -162,8 +168,8 @@
       opacity: 0.3;
       clip-path: polygon(0 0, 0% 100%, 100% 100%);
     }
-    .update-time {
-      font-size: 18px;
+      .update-time {
+      font-size: 16px;
       color: #718096;
     }
       .initial { display: grid; width: 100%; height: 100%; place-items: center; background: #ccece6; color: #08665d; font-size: 42px; }
@@ -204,7 +210,7 @@
     </div>
     {% endif %}
     <div class="footer">
-      <div class="update-time">XDUCraft · Design by @Temmie</div>
+      <div class="update-time">输入指令即可开始</div>
     </div>
   </div>
 </body>
