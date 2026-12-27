@@ -56,7 +56,7 @@ def parse_query(text: str, calendar: Calendar, today: date) -> tuple[date, bool]
         text,
     )
     if not match:
-        raise ValueError("用法：/课表查询 下周三、10-1、第5周 或 5 2")
+        raise ValueError("日期没看懂，试试 /课表 下周三")
     month, day = _number(match[2]), _number(match[3])
     start = calendar.start
     year = int(match[1]) if match[1] else start.year + int((month, day) < (start.month, start.day))
@@ -104,7 +104,7 @@ def personal_view(cal: Calendar, name: str, text: str, now: datetime, private: b
             currentWeek=week,
             totalCourses=len({c.name for c in cal.table.courses}),
             thisWeekCourses=len(names),
-            tips="用 /课表隐私 管理展示",
+            tips="教师和教室：" + ("显示" if profile.show_details else "隐藏"),
         )
     target, whole = parse_query(text, cal, today)
     if target < cal.start or target > cal.end:

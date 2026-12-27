@@ -33,7 +33,7 @@
       position: relative;
     }
     .header {
-      padding: 40px 30px 20px;
+      padding: 30px 30px 8px;
       text-align: center;
       background: #FFFFFF;
     }
@@ -71,23 +71,17 @@
     }
     .help-table {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
     }
     .help-item {
-      flex: 1 1 calc(33.33% - 10px);
       min-width: 0;
       background: #f8fafc;
       border-radius: 16px;
       padding: 16px;
       border: 1px solid #edf2f7;
       display: flex;
-      align-items: flex-start;
-      transition: all 0.2s;
-    }
-    .help-item:hover {
-      box-shadow: 0 5px 15px rgba(0, 137, 123, 0.1);
-      transform: translateY(-2px);
+      align-items: center;
     }
     .help-icon {
       width: 44px;
@@ -117,66 +111,12 @@
     }
     .help-desc {
       line-height: 1.35;
-      font-size: 15px;
-      display: block;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-      color: #718096;
-    }
-    .visibility-notice {
-      margin: 10px 30px 20px;
-      padding: 18px 24px;
-      border-radius: 16px;
-      background: #FFF6E0;
-      border: 1px solid #F2D08A;
-      border-left: 6px solid #E8A33D;
-      color: #8A6A32;
-      font-size: 18px;
-      line-height: 1.65;
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-    }
-    .visibility-notice .notice-icon {
-      flex: 0 0 auto;
-      font-size: 22px;
-      line-height: 1.45;
-    }
-    .visibility-notice .notice-title {
-      flex: 0 0 auto;
-      font-weight: bold;
-      color: #B4791F;
-    }
-    .visibility-notice .notice-text {
-      flex: 1;
-    }
-    .footer {
-      padding: 20px 30px;
-      background: #f8fafc;
-      border-top: 1px solid #e9edf2;
-      text-align: center;
-      position: relative;
-    }
-    .footer::after {
-      content: "";
-      position: absolute;
-      bottom: 20px;
-      right: 20px;
-      width: 60px;
-      height: 60px;
-      background: #00897B;
-      opacity: 0.3;
-      clip-path: polygon(0 0, 0% 100%, 100% 100%);
-    }
-      .update-time {
       font-size: 16px;
-      color: #718096;
+      display: block;
+      text-wrap: pretty;
+      color: #526478;
     }
-      .initial { display: grid; width: 100%; height: 100%; place-items: center; background: #ccece6; color: #08665d; font-size: 42px; }
-        .is-blurred .initial { filter: blur(8px); }
-        .teacher { max-width: 48%; overflow-wrap: anywhere; }
-        .course-section, .course-detail, .member-signature, .profile-left, .value, .nickname, .header h1, .course-name, .course-info { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-    </style>
+  </style>
 </head>
 <body>
   <div class="container">
@@ -201,16 +141,6 @@
         {% endfor %}
       </div>
       {% endfor %}
-    </div>
-    {% if visibilityTip %}
-    <div class="visibility-notice">
-      <span class="notice-icon">🔒</span>
-      <span class="notice-title">{{ visibilityTip.title }}：</span>
-      <span class="notice-text">{{ visibilityTip.desc }}</span>
-    </div>
-    {% endif %}
-    <div class="footer">
-      <div class="update-time">输入指令即可开始</div>
     </div>
   </div>
 </body>

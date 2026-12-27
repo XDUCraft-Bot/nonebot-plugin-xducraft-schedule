@@ -66,6 +66,8 @@ _ALIASES = {
     "今天课表": "今日课表",
     "明天课表": "明日课表",
     "课程表帮助": "课表帮助",
+    "课表昵称": "课表设置昵称",
+    "课表签名": "课表设置签名",
 }
 _WITH_ARGS = {"课表查询", "调课", "撤销调课", "课表隐私", "课表设置昵称", "课表设置签名"}
 
@@ -120,7 +122,7 @@ def _parse(event: Event, pending: Pending | None) -> tuple[str, str] | None:
         if (
             len(ats) == 1
             and re.fullmatch(r"[0-9]{5,12}", ats[0])
-            and text in ("在上什么课", "查询在上什么课", "群课表")
+            and (text in ("在上什么课", "查询在上什么课", "群课表") or (prefix and text == "课表"))
         ):
             return "查成员", ats[0]
         return None
@@ -134,11 +136,29 @@ def _parse(event: Event, pending: Pending | None) -> tuple[str, str] | None:
     target = re.fullmatch(r"(?:@?(\d{5,12})\s*在上什么课|(?:群课表|查询在上什么课)\s+(\d{5,12}))", text)
     if target:
         return "查成员", target[1] or target[2]
+    natural = re.fullmatch(r"(.+?)(?:有(?:什么|哪些|啥)课)", text)
+    if natural:
+        return "课表查询", natural[1].strip()
     if prefix is None:
         return None
-    privacy = re.fullmatch(r"课表隐私\s*[:：]?\s*(显示|隐藏)", text)
+    if re.fullmatch(r"(?:cls|schedule)\s*help|课表\s*(?:帮助|菜单|help)", text, re.IGNORECASE):
+        return "课表帮助", ""
+    privacy = re.fullmatch(r"(?:课表)?隐私\s*[:：]?\s*(开(?:启)?|关(?:闭)?|显(?:示)?|隐(?:藏)?)?", text)
     if privacy:
-        return "课表隐私", privacy[1]
+        return "课表隐私", privacy[1] or ""
+    if re.fullmatch(r"课表\s*(?:导入|上传)", text):
+        return "导入课表", ""
+    if text == "课表":
+        return "课表", ""
+    if text == "课表查询":
+        return "今日课表", ""
+    if text.startswith("课表查询"):
+        return "课表查询", text[4:].strip()
+    if text.startswith("课表") and (text[2:3].isspace() or re.match(r"[今明昨上下本这周第0-9]", text[2:])):
+        arg = text[2:].strip()
+        if re.fullmatch(r"[0-9]{5,12}", arg):
+            return "查成员", arg
+        return "课表查询", arg
     parts = text.split(maxsplit=1)
     if not parts:
         return None
@@ -211,26 +231,38 @@ async def _group(
         profiles, members, config, now, event.user_id, global_view=aggregate, superuser=superuser
     )
     if not view["members"]:
-        raise ValueError("该成员暂无课表" if command == "查成员" else "暂无课表")
+        raise ValueError("该成员暂无课表" if command == "查成员" else "暂无课表。发 /导入课表 添加。")
     await _card(bot, event, "group", view, config, now)
 
 
 async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     if command == "导入课表" and isinstance(event, GroupMessageEvent):
         _wait(key, "确认导入")
-        return "回复“确认”在群里发送课表，或“取消”。建议私聊导入。"
+        return "群文件全群可见。回复“确认”继续，或“取消”。"
     if command != "上传":
         _wait(key, "上传")
-        return "请在两分钟内发送 ICS 或 JSON 文件（最大 2 MiB），发送“取消”退出。"
+        if isinstance(event, GroupMessageEvent):
+            return "两分钟内把课表文件发到这里，回“取消”退出。"
+        return "两分钟内，打开 XDYou 的日程表，点右上角 ⋮，选择“生成日历文件”，再把文件发给我。回“取消”退出。"
     _cancel(key)  # Snowluma can deliver both a file segment and a group upload notice.
     uid = event.user_id
     token = _imports[uid] = object()
     try:
         table = await asyncio.wait_for(receive_file(bot, event), timeout=20)
-    except (ActionFailed, ApiNotAvailable, NetworkError, httpx.HTTPError, OSError, asyncio.TimeoutError):
-        return "读取文件失败，请重新导入，或改用私聊。" if _imports.get(uid) is token else ""
+    except (
+        ActionFailed,
+        ApiNotAvailable,
+        NetworkError,
+        httpx.HTTPError,
+        OSError,
+        asyncio.TimeoutError,
+    ) as exc:
+        logger.warning("课表附件读取失败：{}", type(exc).__name__)
+        error = "没读到文件"
     except ValueError as exc:
-        return f"{exc}，请重新导入。" if _imports.get(uid) is token else ""
+        error = str(exc)
+    else:
+        error = ""
     finally:
         current = _imports.get(uid) is token
         if current:
@@ -238,15 +270,16 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     # No await between the ownership check and the atomic replacement.
     if not current or not enabled(event):
         return ""
+    if error:
+        if key in _pending:
+            return ""
+        _wait(key, "上传")
+        return f"{error}，请重发文件。"
     user = store.load(uid)
     user.replace(table, _now())
     store.save(user)
     count = len({c.name for c in table.courses})
-    details = "显示" if user.show_details else "隐藏"
-    return (
-        f"已导入 {count} 门课，第一周从 {table.semester_start} 开始。\n"
-        f"教师和教室已{details}，发 /课表隐私 可修改。"
-    )
+    return f"已导入 {count} 门课。发 /课表 查看今天。"
 
 
 async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
@@ -265,19 +298,24 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
     if command in ("群课表", "全局课表", "查成员"):
         return await _group(bot, event, command, arg, config, now)
     user = store.load(event.user_id)
+    if command == "课表":
+        if not user.table:
+            return await _card(bot, event, "help", help_view(config), config, now)
+        command = "今日课表"
     if command == "清除课表":
         _cancel(key)
         _imports.pop(event.user_id, None)
         user.replace(None, now)
         reply = "课表已清除。"
     elif command == "课表隐私":
-        if arg not in ("显示", "隐藏"):
-            current = "显示" if user.show_details else "隐藏"
-            return await _respond(
-                bot, event, f"教师和教室当前{current}。\n发 /课表隐私 隐藏 或 /课表隐私 显示 切换"
-            )
-        user.show_details = arg == "显示"
-        reply = f"教师和教室已{arg}。"
+        if arg in ("开启", "开", "隐藏", "隐"):
+            user.show_details = False
+        elif arg in ("关闭", "关", "显示", "显"):
+            user.show_details = True
+        else:
+            current, change = ("显示", "开启") if user.show_details else ("隐藏", "关闭")
+            return await _respond(bot, event, f"教师和教室已{current}。切换：/课表隐私 {change}")
+        reply = "已显示教师和教室。" if user.show_details else "已隐藏教师和教室。"
     elif command in ("课表设置昵称", "课表设置签名"):
         label = command[-2:]
         limit = 20 if label == "昵称" else 30
@@ -297,8 +335,10 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
             user.skip_until = None
         elif command == "调课":
             parts = arg.split()
+            if len(parts) == 1:
+                parts.insert(0, "今天")
             if len(parts) != 2:
-                raise ValueError("请按这个格式发送：/调课 9-7 9-12")
+                raise ValueError("例如：/调课 今天 明天")
             source, target = (parse_day(p, cal, now.date()) for p in parts)
             try:
                 cal.move(source, target)
@@ -314,8 +354,11 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
             cal.move(*pending.move, confirmed=True)
             reply = "已交换两天课程"
         elif command == "撤销调课":
-            cal.undo(parse_day(arg, cal, now.date()))
-            reply = "已撤销调课"
+            if not user.moves:
+                raise ValueError("没有可撤销的调课")
+            day = parse_day(arg, cal, now.date()) if arg else user.moves[-1].target
+            cal.undo(day)
+            reply = f"已撤销 {day:%m-%d} 的调课"
         else:
             name = user.nickname or event.sender.card or event.sender.nickname or str(user.user_id)
             query = arg if command == "课表查询" else command

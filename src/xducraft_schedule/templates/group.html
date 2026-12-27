@@ -110,6 +110,17 @@
             min-width: 0;
             box-sizing: border-box;
         }
+        .members-list.is-single {
+            grid-template-columns: minmax(0, 1fr);
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 28px 30px;
+        }
+        .is-single .member-card { padding: 26px 28px 26px 62px; }
+        .is-single .member-avatar { width: 104px; height: 104px; }
+        .is-single .member-name { font-size: 32px; }
+        .is-single .course-info { font-size: 28px; white-space: normal; }
+        .is-single .course-detail { font-size: 22px; }
         .member-card.is-self {
             border-color: #f2d85c;
             box-shadow: 0 0 0 2px rgba(242, 216, 92, 0.45), 0 6px 18px rgba(242, 216, 92, 0.35);
@@ -518,7 +529,7 @@
                 <span class="stat-label">翘课中</span>
             </div>
         </div>
-        <div class="members-list" style="--member-cols: {{ columns  or  2 }};">
+        <div class="members-list{% if totalMembers == 1 %} is-single{% endif %}" style="--member-cols: {{ columns }};">
             {% for member in members %}
             <div class="member-card{% if member.isSelf %} is-self{% endif %}" style="--status-color: {{ member.statusColor  or  '#00897B' }}; --status-color-soft: {{ member.statusColorSoft  or  '#73BEB6' }};">
                 <div class="member-avatar avatar-{{ member.avatarBorderMode }}"{% if member.avatarBorderMode == 'progress' %} style="--progress: {{ member.avatarProgress }}; --ring-strong: {{ member.ringStrong }}; --ring-soft: {{ member.ringSoft }};"{% endif %}>
@@ -543,7 +554,6 @@
                     <div class="member-status-row">
                         {% if member.status == '学期未开始' %}
                         <div class="member-status status-学期未开始">学期未开始</div>
-                        <span class="member-week">{{ member.semesterStartDate }} 开学</span>
                         {% else %}
                         <div class="member-status status-学期结束">学期结束</div>
                         {% endif %}
@@ -554,7 +564,7 @@
                     {% if member.status == '学期未开始' %}
                     <div class="course-info-row">
                         <span class="course-icon" style="color: #999;">📅</span>
-                        <span class="course-info muted">新学期尚未开始，{{ member.semesterStartDate }} 开学</span>
+                        <span class="course-info muted">{{ member.semesterStartDate }} 开学</span>
                     </div>
                     {% if member.signature %}
                     <div class="member-signature">💭 {{ member.signature }}</div>
@@ -562,7 +572,7 @@
                     {% elif member.status == '学期结束' %}
                     <div class="course-info-row">
                         <span class="course-icon" style="color: #999;">📅</span>
-                        <span class="course-info muted">本学期课程已结束，请重新更新课表</span>
+                        <span class="course-info muted">本学期已结课</span>
                     </div>
                     {% if member.signature %}
                     <div class="member-signature">💭 {{ member.signature }}</div>

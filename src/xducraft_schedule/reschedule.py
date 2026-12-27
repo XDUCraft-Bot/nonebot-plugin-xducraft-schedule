@@ -16,7 +16,7 @@ class Calendar:
     def __init__(self, profile: Profile, config: ScheduleConfig):
         table = profile.table
         if not table:
-            raise ValueError("请先发送 /导入课表")
+            raise ValueError("还没有课表。发 /导入课表 添加。")
         self.profile = profile
         self.table = table
         self.start = next(
@@ -67,7 +67,7 @@ class Calendar:
         if not self.courses(source):
             raise ValueError("原日期没有课程")
         if not confirmed and self.courses(target):
-            raise SwapRequired(f"{target:%m-%d} 已有课，回复“确认”交换两天课程，或“取消”。")
+            raise SwapRequired(f"互换 {source:%m-%d} 和 {target:%m-%d} 的课？回“确认”或“取消”。")
         self.profile.moves.append(Move(source=source, target=target))
         self.profile.skip_until = None
 

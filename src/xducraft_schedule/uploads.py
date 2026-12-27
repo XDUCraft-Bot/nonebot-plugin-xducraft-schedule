@@ -29,7 +29,7 @@ async def _download(url: str, *, trusted_protocol: bool = False) -> bytes:
     except ValueError:
         trusted = trusted_protocol or link.host.endswith((".qq.com", ".qpic.cn", ".qqmail.com", ".qq.com.cn"))
     if not trusted or link.scheme not in ("http", "https") or link.port not in (None, 80, 443):
-        raise ValueError("无法使用该下载地址，请重新发送文件")
+        raise ValueError("文件链接无法使用")
     async with (
         httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False) as client,
         client.stream("GET", link) as response,
@@ -58,7 +58,7 @@ async def receive_file(bot: Bot, event: MessageEvent | GroupUploadNoticeEvent) -
         file_id = data.get("file_id") or data.get("id")
         size = int(data.get("file_size") or data.get("size") or 0)
     if not (file_id or direct_url or direct_file) or not name.lower().endswith((".ics", ".json")):
-        raise ValueError("请发送 .ics 或原生 .json 课表文件")
+        raise ValueError("只支持 ICS 或 JSON")
     if size > MAX_BYTES:
         raise ValueError("课表文件不能超过 2 MiB")
 
@@ -78,7 +78,7 @@ async def receive_file(bot: Bot, event: MessageEvent | GroupUploadNoticeEvent) -
         content = await asyncio.to_thread(_read_file, direct_file)
     elif not info.get("url"):
         if not file_id:
-            raise ValueError("协议端未返回文件，请重新发送")
+            raise ValueError("没读到文件")
         info = await bot.get_file(file_id=file_id)
 
     if content is None and info.get("base64"):
@@ -95,5 +95,5 @@ async def receive_file(bot: Bot, event: MessageEvent | GroupUploadNoticeEvent) -
     if content is None and info.get("url"):
         content = await _download(info["url"], trusted_protocol=bool(direct_url))
     if content is None:
-        raise ValueError("协议端未返回文件，请重新发送")
+        raise ValueError("没读到文件")
     return await asyncio.to_thread(parse_upload, name, content)

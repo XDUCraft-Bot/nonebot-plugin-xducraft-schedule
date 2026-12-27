@@ -161,5 +161,5 @@ def parse_upload(name: str, content: bytes) -> Timetable:
         if name.lower().endswith(".ics"):
             return import_ics(text)
     except (ValueError, KeyError, OverflowError) as exc:
-        raise ValueError("课表无效，请检查文件格式、日期和课程时间") from exc
+        raise ValueError("课表无效") from exc
     raise ValueError("请发送 .ics 或原生 .json 课表文件")

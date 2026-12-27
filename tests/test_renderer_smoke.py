@@ -181,7 +181,7 @@ async def test_real_upload_preview(tmp_path, monkeypatch):
             "schedule", {"global_schedule_privacy": "everyone", "schedule_columns": "auto", "font": "round"}
         )
         await capture("/全局课表", "global", 2116)
-        await handle_event(bot, event("/课表隐私 隐藏"))
+        await handle_event(bot, event("/课表隐私 开启"))
         await capture("/课表查询 1 2", "hidden", 800)
         await capture("/本周课表", "hidden-week", 900)
         await handle_event(bot, event("/清除课表"))

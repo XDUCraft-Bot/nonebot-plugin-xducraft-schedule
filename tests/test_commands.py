@@ -226,6 +226,125 @@ async def test_image_sent_as_onebot_segment(bot):
     assert image.type == "image" and image.data["file"].startswith("base64://")
 
 
+@pytest.mark.parametrize(
+    "cmd", ["/课表", "/课表菜单", "#课表帮助", "/课表 帮助", "#课程表帮助", "#schedule help", "#clshelp"]
+)
+async def test_help_is_discoverable_before_import(bot, cmd):
+    set_plugin_enabled("schedule", True)
+    await handle_event(bot, event(cmd, gid=None))
+    result = bot.send.call_args.args[-1].data["text"]
+    assert "/导入课表" in result and "/群课表" in result
+    assert "群友在上什么课" in result and "@xxx在上什么课" in result
+    assert result.index("群互动") < result.index("我的课表")
+    assert "今天有什么课" in result and "今天有什么课？" not in result
+    assert "发送 /课表帮助" not in result
+    assert result.count("/课表隐私") == 1 and "/课表隐私 开/关" in result
+    assert "仅超级用户" in result
+
+
+async def test_shortcuts_and_natural_queries(bot, monkeypatch):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    handlers.store.save(profile())
+    monkeypatch.setattr(
+        Bot, "get_group_member_list", AsyncMock(return_value=[{"user_id": 10001}]), raising=False
+    )
+
+    async def ask(text):
+        bot.send.reset_mock()
+        await handle_event(bot, event(text))
+        return bot.send.call_args.args[-1].data["text"] if bot.send.called else ""
+
+    for text in ("课表", "隐私 隐", "明天", MessageSegment.at(10001), "帮忙看下课表"):
+        assert not await ask(text)
+    for text in ("/课表", "/课表 9-7", "/课表 1 1", "#课表下周一", "#课表查询下周一"):
+        assert "数学" in await ask(text)
+    assert "数学" in await ask("今天有什么课")
+    assert "无课程" in await ask("明天有什么课")
+    assert "数学" in await ask("这周有什么课")
+    assert "无课程" in await ask("/课表 明天")
+    assert "数学" in await ask("/课表 本周")
+    assert "上课中" in await ask("/课表 10001")
+    assert "上课中" in await ask(MessageSegment.at(10001) + " /课表")
+    assert "上课中" in await ask(MessageSegment.text("/课表 ") + MessageSegment.at(10001))
+    assert "未找到" in await ask("/课表 10002")
+    assert "隐藏" in await ask("/隐私 隐")
+    assert "张老师" not in await ask("/课表")
+    assert "/课表隐私 关闭" in await ask("/隐私")
+    await ask("/课表隐私：显示")
+    assert "张老师" in await ask("/课表")
+    await ask("/课表隐私隐藏")
+    assert "张老师" not in await ask("/课表")
+    await ask("/隐私 显")
+    assert "张老师" in await ask("/课表")
+    await ask("/课表昵称 小白")
+    await ask("/课表签名 有空上线")
+    assert "小白" in await ask("/课表") and handlers.store.load(10001).signature == "有空上线"
+    assert "调至" in await ask("/调课 明天")
+    assert "数学" in await ask("/课表 明天")
+    assert "撤销" in await ask("/撤销调课")
+    assert "数学" in await ask("/课表")
+    assert "确认" in await ask("/调课 下周一")
+    assert "取消" in await ask("取消")
+    assert not handlers.store.load(10001).moves
+
+
+@pytest.mark.parametrize(
+    "enable,disable",
+    [("/课表隐私 开启", "/课表隐私 关闭"), ("#课表隐私：开启", "#课表隐私关闭"), ("/隐私开", "/隐私关")],
+)
+async def test_privacy_switch_hides_details_only_in_public(bot, enable, disable):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    handlers.store.save(profile())
+
+    async def ask(cmd, gid=100):
+        bot.send.reset_mock()
+        await handle_event(bot, event(cmd, gid=gid))
+        return bot.send.call_args.args[-1].data["text"]
+
+    assert "隐藏" in await ask(enable)
+    assert "/课表隐私 关闭" in await ask("/课表隐私")
+    public = await ask("/课表")
+    assert "数学" in public and "张老师" not in public and "A101" not in public
+    assert "张老师" in await ask("/课表", gid=None)
+    assert "显示" in await ask(disable)
+    assert "/课表隐私 开启" in await ask("/课表隐私")
+    public = await ask("/课表")
+    assert "张老师" in public and "A101" in public
+
+
+@pytest.mark.parametrize("gid", [None, 100])
+async def test_retry_upload_without_restarting_or_crossing_chats(bot, monkeypatch, gid):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    feature_gate.set_enabled("schedule", 200, True)
+    receive = AsyncMock(side_effect=[TimeoutError(), ValueError("课表无效"), profile().table])
+    monkeypatch.setattr(handlers, "receive_file", receive)
+    upload = MessageSegment("file", {"file_id": "retry", "file": "input.ics"})
+
+    async def send(text):
+        bot.send.reset_mock()
+        await handle_event(bot, event(text, gid=gid))
+        return bot.send.call_args.args[-1].data["text"] if bot.send.called else ""
+
+    prompt = await send("/导入课表")
+    if gid:
+        assert "全群可见" in prompt
+        assert not await send(upload)
+        prompt = await send("确认")
+    else:
+        assert "XDYou" in prompt and "⋮" in prompt and "生成日历文件" in prompt
+    assert "2 MiB" not in prompt and "跨群" not in prompt
+    error = await send(upload)
+    assert "重发" in error and "私聊" not in error
+    await handle_event(bot, event(upload, gid=200))
+    assert "重发" in await send(upload)
+    assert "已导入" in await send(upload)
+    assert handlers.store.load(10001).table == profile().table
+    assert not await send(upload)
+
+
 async def test_private_file_segment_url_is_imported(bot, monkeypatch):
     from xducraft_schedule import uploads
 

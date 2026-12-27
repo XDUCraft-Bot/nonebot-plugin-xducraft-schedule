@@ -10,41 +10,32 @@ def help_view(config: ScheduleConfig) -> dict:
         config.global_schedule_permission
     ]
     sections = {
-        "开始使用": [
-            ("/导入课表", "发送 ICS 或 JSON 文件，按提示确认"),
-            ("/今日课表", "查看今天；明天用 /明日课表"),
-            ("/本周课表", "也支持上周、下周和第 N 周"),
-            ("/课表查询 下周三", "也支持 10-1 或 5 2"),
-            ("/我的课表", "查看个人课表与课程统计"),
+        "群互动": [
+            ("群友在上什么课", "/群课表"),
+            ("@xxx在上什么课", "/课表 @某人 或 QQ 号"),
+            ("所有人在上什么课", f"/全局课表 · {who}"),
         ],
-        "群聊查询": [
-            ("/群课表", "查看群友当前或下一节课"),
-            ("@某人 在上什么课", "也可直接输入 QQ 号查询"),
-            ("/全局课表", f"查看跨群课表 · {who}"),
-            ("/翘课", "标记当前或下一节课"),
-            ("/取消翘课", "取消翘课标记"),
-            ("/课表隐私 隐藏", "隐藏教师和教室"),
+        "我的课表": [
+            ("今天有什么课", "/课表 · 明天/下周三"),
+            ("这周有什么课", "/课表 本周 · 上周/下周"),
+            ("/我的课表", "学期、周次与统计"),
         ],
-        "调整与设置": [
-            ("/调课 9-7 9-12", "移动整天课程，确认后生效"),
-            ("/撤销调课 9-12", "撤回当天的调课"),
-            ("/课表设置昵称 名字", "设置显示昵称"),
-            ("/课表设置签名 内容", "设置个人签名"),
-            ("/课表隐私 显示", "恢复教师和教室显示"),
-            ("/清除课表", "删除课表与个人调课"),
+        "调课与设置": [
+            ("/调课 原日期 新日期", "默认今天，如 /调课 明天"),
+            ("/撤销调课 日期", "留空撤销最近一次"),
+            ("/翘课 · /取消翘课", "开/关翘课，下课自动恢复"),
+            ("/课表隐私 开/关", "隐藏教师和教室"),
+            ("/课表昵称 · /课表签名", "后接内容，留空重置"),
+            ("/清除课表", "删除课程和调课记录"),
         ],
     }
     return {
         "title": "课程表帮助",
-        "subTitle": "常用指令",
+        "subTitle": "私信发 /导入课表",
         "groups": [
             {"group": group, "list": [{"title": t, "desc": d, "icon": i} for i, (t, d) in enumerate(rows, 1)]}
             for group, rows in sections.items()
         ],
-        "visibilityTip": {
-            "title": "可见范围",
-            "desc": "群课表仅显示当前群；全局课表可能跨群显示，请注意隐私。",
-        },
     }
 
 
@@ -58,10 +49,11 @@ def _line(course: dict) -> str:
 
 def text_view(kind: str, data: dict) -> str:
     if kind == "help":
-        return "\n".join(
-            [f"{item['title']}：{item['desc']}" for group in data["groups"] for item in group["list"]]
-            + [data["visibilityTip"]["desc"]]
-        )
+        lines = [data["subTitle"]]
+        for group in data["groups"]:
+            lines.append(f"【{group['group']}】")
+            lines.extend(f"{item['title']}  {item['desc']}" for item in group["list"])
+        return "\n".join(lines)
     if kind == "info":
         return (
             f"{data['nickname']} · {data['tableName']}\n{data['semesterStart']} 开学 · {data['currentWeek']}\n"
