@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 from .models import SHANGHAI, Course, Timetable, monday, split_course_name
 
 MAX_BYTES = 2 * 1024 * 1024
+TOO_LARGE = "文件太大啦，最多只能收 2 MiB"
+UNSUPPORTED_FILE = "我只认识 ICS 和 JSON 文件哦"
 _WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
@@ -153,7 +155,7 @@ def import_ics(text: str) -> Timetable:
 
 def parse_upload(name: str, content: bytes) -> Timetable:
     if len(content) > MAX_BYTES:
-        raise ValueError("课表文件不能超过 2 MiB")
+        raise ValueError(TOO_LARGE)
     try:
         text = content.decode("utf-8-sig")
         if name.lower().endswith(".json"):
@@ -161,5 +163,5 @@ def parse_upload(name: str, content: bytes) -> Timetable:
         if name.lower().endswith(".ics"):
             return import_ics(text)
     except (ValueError, KeyError, OverflowError) as exc:
-        raise ValueError("课表无效") from exc
-    raise ValueError("请发送 .ics 或原生 .json 课表文件")
+        raise ValueError("这份课表我没看懂诶") from exc
+    raise ValueError(UNSUPPORTED_FILE)

@@ -9,6 +9,7 @@ from .models import Course, monday
 from .reschedule import Calendar
 
 WEEKDAYS = "一二三四五六日"
+_UNCLEAR_DATE = "这个日期我没看懂诶，试试「下周三」吧~"
 _NUMBERS = {str(i): i for i in range(1, 32)}
 for _n in range(1, 32):
     _digits = "零一二三四五六七八九"
@@ -23,7 +24,7 @@ def _number(value: str) -> int:
     if value.isdecimal():
         return int(value)
     if value not in _NUMBERS:
-        raise ValueError("无效的日期")
+        raise ValueError(_UNCLEAR_DATE)
     return _NUMBERS[value]
 
 
@@ -46,7 +47,7 @@ def parse_query(text: str, calendar: Calendar, today: date) -> tuple[date, bool]
             start = calendar.start + timedelta(weeks=_number(match[1]) - 1)
             day = match[2]
         if not calendar.start <= start <= calendar.end:
-            raise ValueError(f"本学期可查询第 1 至 {calendar.week(calendar.end)} 周")
+            raise ValueError(f"这学期只能查第 1 到第 {calendar.week(calendar.end)} 周哦~")
         if not day:
             return start, True
         index = WEEKDAYS.index(day) if day in WEEKDAYS else int(day) - 1
@@ -56,20 +57,20 @@ def parse_query(text: str, calendar: Calendar, today: date) -> tuple[date, bool]
         text,
     )
     if not match:
-        raise ValueError("日期没看懂，试试 /课表 下周三")
+        raise ValueError(_UNCLEAR_DATE)
     month, day = _number(match[2]), _number(match[3])
     start = calendar.start
     year = int(match[1]) if match[1] else start.year + int((month, day) < (start.month, start.day))
     try:
         return date(year, month, day), False
     except ValueError:
-        raise ValueError("日期不存在") from None
+        raise ValueError("日历上没有这一天啦！") from None
 
 
 def parse_day(text: str, calendar: Calendar, today: date) -> date:
     day, whole = parse_query(text, calendar, today)
     if whole:
-        raise ValueError("请指定具体日期")
+        raise ValueError("想调哪一天的课呀？比如「下周三」~")
     return day
 
 
@@ -108,7 +109,11 @@ def personal_view(cal: Calendar, name: str, text: str, now: datetime, private: b
         )
     target, whole = parse_query(text, cal, today)
     if target < cal.start or target > cal.end:
-        raise ValueError(f"学期范围：{cal.start} 至 {cal.end}")
+        if target == today:
+            if today < cal.start:
+                raise ValueError(f"还没开学呢，假期续费中~ {cal.start} 开学哦！")
+            raise ValueError("这学期的课上完啦~ 有新课表了就私信发 /导入课表 吧！")
+        raise ValueError(f"这天不在本学期哦~ 课表从 {cal.start} 到 {cal.end}。")
 
     def for_day(day):
         origin = cal.origin(day)

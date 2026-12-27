@@ -171,12 +171,19 @@ async def test_real_upload_preview(tmp_path, monkeypatch):
 
     try:
         await capture("/今日课表", "day", 800)
+        await capture("/课表 周日", "day-off", 800)
+        await handle_event(bot, event("/调课 周日"))
+        await capture("/课表 周日", "rescheduled", 800)
+        await handle_event(bot, event("/撤销调课"))
         await capture("/本周课表", "week", 900)
         await capture("/我的课表", "info", 800)
         await capture("/课表帮助", "help", 1080)
         await capture("群友在上什么课", "group", 1080)
         await capture("10001在上什么课", "single", 1080)
         await capture("10005在上什么课", "empty", 1080)
+        now = now.replace(hour=22)
+        await capture("10001在上什么课", "finished", 1080)
+        now = now.replace(hour=9)
         await update_config(
             "schedule", {"global_schedule_privacy": "everyone", "schedule_columns": "auto", "font": "round"}
         )

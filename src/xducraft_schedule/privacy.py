@@ -62,6 +62,7 @@ def member_card(cal: Calendar, name: str, now: datetime, actor: int, blur: bool,
     upcoming = next((c for c in courses if c.start_time > clock), None)
     skip = cal.skipping(now)
     progress = remaining = None
+    idle_text = ""
     distance = 1440
     if active:
         status = "翘课中" if skip else "分身中" if len(active) > 1 else "上课中"
@@ -76,13 +77,17 @@ def member_card(cal: Calendar, name: str, now: datetime, actor: int, blur: bool,
         remaining = _duration(distance)
     elif courses:
         status = "已结束"
+        idle_text = "今天的课上完啦，好好休息吧~"
         distance = _minutes(clock) - max(_minutes(c.end_time) for c in courses)
     elif day < cal.start:
         status = "学期未开始"
+        idle_text = f"假期续费中~ {cal.start:%m-%d} 开学"
     elif day > cal.end:
         status = "学期结束"
+        idle_text = "这学期的课上完啦~"
     else:
         status = "无课程"
+        idle_text = "今天没课，安心躺平~"
     dots = [
         "finished"
         if c.end_time <= clock
@@ -113,7 +118,7 @@ def member_card(cal: Calendar, name: str, now: datetime, actor: int, blur: bool,
         "ringSoft": f"color-mix(in srgb, {color} 25%, white)",
         "blurAvatar": blur,
         "blurNickname": blur,
-        "semesterStartDate": cal.start.isoformat(),
+        "idleText": idle_text,
         "hasSemesterStart": True,
         "currentWeek": cal.week(day),
         "currentCourse": rows[0] if rows else None,

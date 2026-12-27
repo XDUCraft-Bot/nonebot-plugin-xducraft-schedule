@@ -63,7 +63,7 @@ def text_view(kind: str, data: dict) -> str:
         lines = [data["title"]]
         for card in data["members"]:
             name = "***" if card["blurNickname"] else card["nickname"]
-            lines.append(f"{name}：{card['status']}")
+            lines.append(f"{name}：{card['idleText'] or card['status']}")
             if card["currentCourse"]:
                 lines.extend(_line(c) for c in card["overlapCourses"] or [card["currentCourse"]])
             if card["remainingTime"]:
@@ -73,5 +73,8 @@ def text_view(kind: str, data: dict) -> str:
     lines = [f"{data['nickname']} · 第{data['week']}周"]
     for day in data["days"] if kind == "week" else [data]:
         lines.append(day["date"] + " " + day.get("label", day.get("weekday", "")))
-        lines.extend([_line(c) for c in day["courses"]] or ["无课程"])
+        if day["courses"]:
+            lines.extend(_line(c) for c in day["courses"])
+        else:
+            lines.append("没课" if kind == "week" else "这天没课，好好休息吧~")
     return "\n".join(lines)

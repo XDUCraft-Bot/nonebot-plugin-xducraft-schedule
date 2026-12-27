@@ -36,7 +36,7 @@ from .privacy import group_view, permitted
 from .queries import parse_day, personal_view
 from .reschedule import Calendar, SwapRequired
 from .storage import store
-from .uploads import receive_file
+from .uploads import READ_FAILED, receive_file
 from .views import help_view, text_view
 
 Event = MessageEvent | GroupUploadNoticeEvent
@@ -128,7 +128,7 @@ def _parse(event: Event, pending: Pending | None) -> tuple[str, str] | None:
         return None
     if pending:
         if text in ("取消", "否"):
-            return "取消", ""
+            return "取消", pending.action
         if text in ("确认", "是") and pending.action in ("确认导入", "确认交换"):
             return pending.action, ""
     if text in ("群友在上什么课", "所有人在上什么课"):
@@ -206,11 +206,11 @@ async def _group(
     in_group = isinstance(event, GroupMessageEvent)
     superuser = aggregate and await SUPERUSER(bot, event)
     if not aggregate and not in_group:
-        raise ValueError("请在群里使用")
+        raise ValueError("这个要去群里问我哦~")
     if aggregate and not permitted(
         config.global_schedule_permission, superuser, event.sender.role if in_group else None
     ):
-        raise ValueError("没有全局课表查询权限")
+        raise ValueError("你还没有全局课表的查看权限哦~")
     members = {}
     if in_group:
         try:
@@ -218,11 +218,11 @@ async def _group(
             members = {int(row["user_id"]): row for row in rows or []}
         except (ActionFailed, ApiNotAvailable, NetworkError, asyncio.TimeoutError):
             if not aggregate:
-                raise ValueError("暂时拿不到群成员列表，请稍后再试") from None
+                raise ValueError("没拿到群成员名单，等会儿再问我吧~") from None
     if command == "查成员":
         target = int(arg)
         if target not in members:
-            raise ValueError("未找到本群成员")
+            raise ValueError("群里没找到这个人诶，是不是跑错群啦？")
         profile = store.load(target)
         profiles = [profile] if profile.table else []
     else:
@@ -231,19 +231,24 @@ async def _group(
         profiles, members, config, now, event.user_id, global_view=aggregate, superuser=superuser
     )
     if not view["members"]:
-        raise ValueError("该成员暂无课表" if command == "查成员" else "暂无课表。发 /导入课表 添加。")
+        if command == "查成员":
+            raise ValueError("这位群友已经结课啦~" if profiles else "这位群友还没交课表呢~")
+        if profiles:
+            raise ValueError("大家这学期的课都上完啦~")
+        raise ValueError("还没找到大家的课表诶~ 私信发 /导入课表 吧！")
     await _card(bot, event, "group", view, config, now)
 
 
 async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     if command == "导入课表" and isinstance(event, GroupMessageEvent):
         _wait(key, "确认导入")
-        return "群文件全群可见。回复“确认”继续，或“取消”。"
+        return "群文件大家都能看到哦~ 确定要在这里导入吗？\n回复「确认」或「取消」"
     if command != "上传":
         _wait(key, "上传")
-        if isinstance(event, GroupMessageEvent):
-            return "两分钟内把课表文件发到这里，回“取消”退出。"
-        return "两分钟内，打开 XDYou 的日程表，点右上角 ⋮，选择“生成日历文件”，再把文件发给我。回“取消”退出。"
+        guide = (
+            "" if isinstance(event, GroupMessageEvent) else "打开 XDYou → 日程表 → 右上角 ⋮ → 生成日历文件\n"
+        )
+        return guide + "两分钟内把课表文件发给我就好啦~ 回复「取消」退出。"
     _cancel(key)  # Snowluma can deliver both a file segment and a group upload notice.
     uid = event.user_id
     token = _imports[uid] = object()
@@ -258,7 +263,7 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
         asyncio.TimeoutError,
     ) as exc:
         logger.warning("课表附件读取失败：{}", type(exc).__name__)
-        error = "没读到文件"
+        error = READ_FAILED
     except ValueError as exc:
         error = str(exc)
     else:
@@ -274,19 +279,19 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
         if key in _pending:
             return ""
         _wait(key, "上传")
-        return f"{error}，请重发文件。"
+        return f"{error}，直接重发一份试试吧~"
     user = store.load(uid)
     user.replace(table, _now())
     store.save(user)
     count = len({c.name for c in table.courses})
-    return f"已导入 {count} 门课。发 /课表 查看今天。"
+    return f"已导入 {count} 门课啦~ 发 /课表 看看今天上什么吧！"
 
 
 async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
     key = (event.self_id, event.get_session_id())
     if command == "取消":
         _cancel(key)
-        return await _respond(bot, event, "已取消")
+        return await _respond(bot, event, "好吧，那就不调啦~" if arg == "确认交换" else "好哒，不导啦~")
     if command in ("导入课表", "确认导入", "上传"):
         if command != "导入课表" and key not in _pending:
             return
@@ -306,59 +311,69 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
         _cancel(key)
         _imports.pop(event.user_id, None)
         user.replace(None, now)
-        reply = "课表已清除。"
+        reply = "课表清掉啦~ 昵称、签名和隐私设置都还留着哦。"
     elif command == "课表隐私":
         if arg in ("开启", "开", "隐藏", "隐"):
             user.show_details = False
         elif arg in ("关闭", "关", "显示", "显"):
             user.show_details = True
         else:
-            current, change = ("显示", "开启") if user.show_details else ("隐藏", "关闭")
-            return await _respond(bot, event, f"教师和教室已{current}。切换：/课表隐私 {change}")
-        reply = "已显示教师和教室。" if user.show_details else "已隐藏教师和教室。"
+            if user.show_details:
+                reply = "群里能看到老师和教室哦~ 想藏起来就发 /课表隐私 开启"
+            else:
+                reply = "老师和教室都藏好啦~ 想恢复就发 /课表隐私 关闭"
+            return await _respond(bot, event, reply)
+        reply = (
+            "群里又能看到老师和教室啦~"
+            if user.show_details
+            else "帮你把老师和教室藏好啦~ 你自己私聊查课照常能看哦。"
+        )
     elif command in ("课表设置昵称", "课表设置签名"):
         label = command[-2:]
         limit = 20 if label == "昵称" else 30
-        if len(arg) > limit or "\n" in arg:
-            raise ValueError(f"{label}限一行，最多 {limit} 字")
+        if "\n" in arg or "\r" in arg:
+            raise ValueError(f"{label}只能写一行哦，去掉换行再发吧~")
+        if len(arg) > limit:
+            raise ValueError(f"写不下啦，{label}最多 {limit} 字哦~")
         if label == "昵称":
             user.nickname = arg
+            reply = f"好哒，以后就叫你『{arg}』啦~" if arg else "昵称换回默认的啦~"
         else:
             user.signature = arg
-        reply = label + ("已更新" if arg else "已重置")
+            reply = "新签名挂上啦~" if arg else "签名擦掉啦~"
     else:
         cal = Calendar(user, config)
         if command == "翘课":
             reply = cal.skip(now)
         elif command == "取消翘课":
-            reply = "已取消翘课" if cal.skipping(now) else "当前没有开启翘课模式"
-            user.skip_until = None
+            reply = cal.cancel_skip(now)
         elif command == "调课":
             parts = arg.split()
             if len(parts) == 1:
                 parts.insert(0, "今天")
             if len(parts) != 2:
-                raise ValueError("例如：/调课 今天 明天")
+                raise ValueError("想把今天的课挪到明天？试试 /调课 明天")
             source, target = (parse_day(p, cal, now.date()) for p in parts)
             try:
                 cal.move(source, target)
             except SwapRequired as exc:
                 _wait(key, "确认交换", (source, target), user.imported_at)
                 return await _respond(bot, event, str(exc))
-            reply = f"已将 {source:%m-%d} 的课调至 {target:%m-%d}"
+            reply = f"挪好啦~ {source:%m-%d} 的课调到 {target:%m-%d} 啦！"
         elif command == "确认交换":
             pending = _pending.get(key)
             _cancel(key)
             if not pending or not pending.move or pending.imported_at != user.imported_at:
-                raise ValueError("课表已更新，请重新调课")
-            cal.move(*pending.move, confirmed=True)
-            reply = "已交换两天课程"
+                raise ValueError("课表刚换过哦，麻烦再发一次 /调课 吧~")
+            source, target = pending.move
+            cal.move(source, target, confirmed=True)
+            reply = f"换好啦~ {source:%m-%d} 和 {target:%m-%d} 的课对调了！"
         elif command == "撤销调课":
             if not user.moves:
-                raise ValueError("没有可撤销的调课")
+                raise ValueError("你还没调过课呢~")
             day = parse_day(arg, cal, now.date()) if arg else user.moves[-1].target
             cal.undo(day)
-            reply = f"已撤销 {day:%m-%d} 的调课"
+            reply = f"{day:%m-%d} 的调课已撤销，换回来啦~"
         else:
             name = user.nickname or event.sender.card or event.sender.nickname or str(user.user_id)
             query = arg if command == "课表查询" else command
@@ -379,6 +394,6 @@ async def dispatch(bot: Bot, event: Event, state: T_State) -> None:
         await _handle(bot, event, *state["schedule_command"])
     except (OSError, ValidationError) as exc:
         logger.warning("课表数据读写失败：{}", type(exc).__name__)
-        await _respond(bot, event, "课表数据暂不可用，请联系管理员。")
+        await _respond(bot, event, "课表这边出了点小状况，麻烦叫管理员来看看吧~")
     except ValueError as exc:
         await _respond(bot, event, str(exc))

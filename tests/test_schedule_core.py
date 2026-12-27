@@ -89,11 +89,11 @@ def test_native_json_rejects_bad_times_and_ignores_identity():
     assert data.table_name == "秋季" and data.courses[0].start_time == "08:00"
     assert "userId" not in data.model_dump()
     native["courses"][0]["endTime"] = "07:30"
-    with pytest.raises(ValueError, match="课表无效"):
+    with pytest.raises(ValueError, match="课表我没看懂"):
         parse_upload("x.json", json.dumps(native).encode())
     with pytest.raises(ValueError, match="2 MiB"):
         parse_upload("x.ics", b"x" * (MAX_BYTES + 1))
-    with pytest.raises(ValueError, match="课表无效"):
+    with pytest.raises(ValueError, match="课表我没看懂"):
         parse_upload("x.ics", b"BEGIN:VCALENDAR\nEND:VCALENDAR")
 
 

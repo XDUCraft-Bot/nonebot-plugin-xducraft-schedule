@@ -561,31 +561,6 @@
                     {% endif %}
                 </div>
                 <div class="course-section">
-                    {% if member.status == '学期未开始' %}
-                    <div class="course-info-row">
-                        <span class="course-icon" style="color: #999;">📅</span>
-                        <span class="course-info muted">{{ member.semesterStartDate }} 开学</span>
-                    </div>
-                    {% if member.signature %}
-                    <div class="member-signature">💭 {{ member.signature }}</div>
-                    {% endif %}
-                    {% elif member.status == '学期结束' %}
-                    <div class="course-info-row">
-                        <span class="course-icon" style="color: #999;">📅</span>
-                        <span class="course-info muted">本学期已结课</span>
-                    </div>
-                    {% if member.signature %}
-                    <div class="member-signature">💭 {{ member.signature }}</div>
-                    {% endif %}
-                    {% elif member.status == '已结束' %}
-                    <div class="course-info-row">
-                        <span class="course-icon" style="color: #999;">📅</span>
-                        <span class="course-info muted">今日课程已上完，好好休息~</span>
-                    </div>
-                    {% if member.signature %}
-                    <div class="member-signature">💭 {{ member.signature }}</div>
-                    {% endif %}
-                    {% else %}
                     {% if member.currentCourse %}
                     <div class="course-info-row">
                         <span class="course-icon">📖</span>
@@ -599,13 +574,10 @@
                     {% else %}
                     <div class="course-info-row">
                         <span class="course-icon" style="color: #aaa;">📅</span>
-                        <span class="course-info muted">今日暂无课程安排</span>
+                        <span class="course-info muted">{{ member.idleText }}</span>
                     </div>
-                    {% endif %}
-                    {% if member.status == '无课程' %}
                     {% if member.signature %}
                     <div class="member-signature">💭 {{ member.signature }}</div>
-                    {% endif %}
                     {% endif %}
                     {% endif %}
                     {% if member.remainingTime  or  (member.courseDots  and  member.courseDots.total) %}

@@ -196,7 +196,7 @@
         <div class="user-signature">💭 {{ signature }}</div>
         {% endif %}
         {% if hasRescheduled %}
-        <div class="reschedule-notice">⚠️ 本日课表含调课课程，请注意查看标记</div>
+            <div class="reschedule-notice">⚠️ 这天有调课，别跑错啦~</div>
         {% endif %}
         <div class="courses-list">
             {% for course in courses %}
@@ -215,7 +215,7 @@
             </div>
             {% endfor %}
             {% if courses|length == 0 %}
-            <div class="no-course">✨ 当天没有课程，好好休息吧 ~</div>
+            <div class="no-course">✨ 这天没课，好好休息吧~</div>
             {% endif %}
         </div>
         <div class="footer">

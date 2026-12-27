@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import nonebot
@@ -18,7 +19,7 @@ from test_schedule_core import ICS, NOW, profile
 from xducraft_bot.shared import feature_gate
 from xducraft_bot.shared.configuration import set_plugin_enabled, update_config
 
-from xducraft_schedule import handlers, renderer
+from xducraft_schedule import handlers, renderer, reschedule
 
 
 def event(text, uid=10001, gid=100):
@@ -81,7 +82,7 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     assert not await send("/今日课表", gid=200)
     assert "数学" in await send("/第1周课表")
     assert "张老师" in await send("/课表查询 1 1")
-    assert "隐藏" in await send("/课表隐私 隐藏")
+    assert "藏好" in await send("/课表隐私 隐藏")
     assert "张老师" not in await send("/今日课表")
     assert "张老师" in await send("/今日课表", gid=None)
     monkeypatch.setattr(
@@ -93,7 +94,7 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     assert "群名片" in await send("群友在上什么课", uid=10002)
     assert "上课中" in await send(MessageSegment.at(10001) + " 在上什么课", uid=10002)
     assert "上课中" in await send("10001在上什么课", uid=10002)
-    assert "未找到" in await send("10002在上什么课")
+    assert "没找到" in await send("10002在上什么课")
     assert "没有全局" in await send("/全局课表", uid=10002)
     assert "上课中" in await send("/全局课表", gid=None)
     await update_config("schedule", {"global_schedule_permission": "everyone"})
@@ -102,17 +103,19 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     assert "翘课中" in await send("/群课表")
     assert "取消" in await send("/取消翘课")
     assert "确认" in await send("/调课 9-7 9-14")
-    assert "交换" in await send("确认")
+    exchanged = await send("确认")
+    assert "对调" in exchanged and "09-07" in exchanged and "09-14" in exchanged
     assert "撤销" in await send("/撤销调课 9-14")
-    assert "调至" in await send("/调课 9-7 9-9")
-    assert "无课程" in await send("/今日课表")
+    moved = await send("/调课 9-7 9-9")
+    assert "09-07" in moved and "09-09" in moved
+    assert "没课" in await send("/今日课表")
     assert "两分钟" in await send("/导入课表", gid=None)
     segment = MessageSegment("file", {"file_id": "qq", "file": "new.ics"})
     assert not await send(segment, gid=None, uid=10002)
     assert "已导入" in await send(segment, gid=None)
     assert "数学" in await send("/今日课表") and "张老师" not in await send("/今日课表")
-    assert "清除" in await send("/清除课表")
-    assert "暂无" in await send("/群课表")
+    assert "清掉" in await send("/清除课表")
+    assert "/导入课表" in await send("/群课表")
     assert not await send("无关消息")
     assert not await send(segment)
 
@@ -162,10 +165,10 @@ async def test_group_file_url_and_failed_replacement_keep_owner_and_settings(bot
     await send("确认")
     bot.get_group_file_url.return_value = {"url": "http://127.0.0.1/file"}
     await handle_event(bot, notice)
-    assert "无法使用" in bot.send.call_args.args[-1].data["text"]
+    assert "打不开" in bot.send.call_args.args[-1].data["text"]
     assert handlers.store.load(10001) == user
     assert "确认" in await send("/导入课表")
-    assert "取消" in await send("取消")
+    assert "不导" in await send("取消")
     assert handlers.store.load(10001) == user
 
 
@@ -260,15 +263,15 @@ async def test_shortcuts_and_natural_queries(bot, monkeypatch):
     for text in ("/课表", "/课表 9-7", "/课表 1 1", "#课表下周一", "#课表查询下周一"):
         assert "数学" in await ask(text)
     assert "数学" in await ask("今天有什么课")
-    assert "无课程" in await ask("明天有什么课")
+    assert "没课" in await ask("明天有什么课")
     assert "数学" in await ask("这周有什么课")
-    assert "无课程" in await ask("/课表 明天")
+    assert "没课" in await ask("/课表 明天")
     assert "数学" in await ask("/课表 本周")
     assert "上课中" in await ask("/课表 10001")
     assert "上课中" in await ask(MessageSegment.at(10001) + " /课表")
     assert "上课中" in await ask(MessageSegment.text("/课表 ") + MessageSegment.at(10001))
-    assert "未找到" in await ask("/课表 10002")
-    assert "隐藏" in await ask("/隐私 隐")
+    assert "没找到" in await ask("/课表 10002")
+    assert "藏好" in await ask("/隐私 隐")
     assert "张老师" not in await ask("/课表")
     assert "/课表隐私 关闭" in await ask("/隐私")
     await ask("/课表隐私：显示")
@@ -280,12 +283,12 @@ async def test_shortcuts_and_natural_queries(bot, monkeypatch):
     await ask("/课表昵称 小白")
     await ask("/课表签名 有空上线")
     assert "小白" in await ask("/课表") and handlers.store.load(10001).signature == "有空上线"
-    assert "调至" in await ask("/调课 明天")
+    assert "09-08" in await ask("/调课 明天")
     assert "数学" in await ask("/课表 明天")
     assert "撤销" in await ask("/撤销调课")
     assert "数学" in await ask("/课表")
     assert "确认" in await ask("/调课 下周一")
-    assert "取消" in await ask("取消")
+    assert "不调" in await ask("取消")
     assert not handlers.store.load(10001).moves
 
 
@@ -303,12 +306,12 @@ async def test_privacy_switch_hides_details_only_in_public(bot, enable, disable)
         await handle_event(bot, event(cmd, gid=gid))
         return bot.send.call_args.args[-1].data["text"]
 
-    assert "隐藏" in await ask(enable)
+    assert "藏好" in await ask(enable)
     assert "/课表隐私 关闭" in await ask("/课表隐私")
     public = await ask("/课表")
     assert "数学" in public and "张老师" not in public and "A101" not in public
     assert "张老师" in await ask("/课表", gid=None)
-    assert "显示" in await ask(disable)
+    assert "又能看到" in await ask(disable)
     assert "/课表隐私 开启" in await ask("/课表隐私")
     public = await ask("/课表")
     assert "张老师" in public and "A101" in public
@@ -330,7 +333,7 @@ async def test_retry_upload_without_restarting_or_crossing_chats(bot, monkeypatc
 
     prompt = await send("/导入课表")
     if gid:
-        assert "全群可见" in prompt
+        assert "大家都能看到" in prompt and "确认" in prompt and "取消" in prompt
         assert not await send(upload)
         prompt = await send("确认")
     else:
@@ -343,6 +346,94 @@ async def test_retry_upload_without_restarting_or_crossing_chats(bot, monkeypatc
     assert "已导入" in await send(upload)
     assert handlers.store.load(10001).table == profile().table
     assert not await send(upload)
+
+
+@pytest.mark.parametrize("hour,upcoming", [(7, True), (8, False)])
+async def test_skip_reply_keeps_status_and_expiry_across_quips(bot, monkeypatch, hour, upcoming):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    user = profile()
+    user.show_details = False
+    handlers.store.save(user)
+    monkeypatch.setattr(handlers, "_now", lambda: NOW.replace(hour=hour, minute=0))
+
+    async def send(cmd):
+        bot.send.reset_mock()
+        await handle_event(bot, event(cmd))
+        return bot.send.call_args.args[-1].data["text"]
+
+    replies = []
+    for index in (0, -1):
+        monkeypatch.setattr(reschedule, "choice", lambda pool, i=index: pool[i])
+        enabled = await send("/翘课")
+        deadline = handlers.store.load(10001).skip_until
+        assert deadline == NOW.replace(hour=9, minute=50)
+        repeated = await send("/翘课")
+        assert "自动取消" not in repeated and handlers.store.load(10001).skip_until == deadline
+        cancelled = await send("/取消翘课")
+        assert handlers.store.load(10001).skip_until is None
+        idle = await send("/取消翘课")
+        assert "已取消翘课模式" not in idle
+        replies.append((enabled, cancelled, repeated, idle))
+
+    for enabled, cancelled, repeated, idle in replies:
+        status, quip = enabled.splitlines()
+        assert ("下一节课" in status) == upcoming
+        assert "开启翘课模式" in status and "09:50 自动取消" in status and quip
+        assert cancelled.startswith("已取消翘课模式~\n")
+        assert all(
+            secret not in enabled + cancelled + repeated + idle for secret in ("数学", "张老师", "A101")
+        )
+    for first, last in zip(*replies):
+        assert first != last
+    for first, last in zip(replies[0][:2], replies[1][:2]):
+        assert first.splitlines()[0] == last.splitlines()[0]
+
+
+@pytest.mark.parametrize(
+    "when,hint",
+    [
+        (NOW - timedelta(days=1), "开学"),
+        (NOW + timedelta(days=1), "没课"),
+        (NOW.replace(hour=9, minute=50), "下课"),
+        (NOW + timedelta(weeks=4), "结课"),
+    ],
+)
+async def test_skip_rejections_follow_calendar_and_never_start_skipping(bot, monkeypatch, when, hint):
+    set_plugin_enabled("schedule", True)
+    handlers.store.save(profile())
+    monkeypatch.setattr(handlers, "_now", lambda: when)
+    monkeypatch.setattr(reschedule, "choice", lambda pool: pool[0])
+    await handle_event(bot, event("/翘课", gid=None))
+    result = bot.send.call_args.args[-1].data["text"]
+    assert hint in result and "自动取消" not in result
+    assert handlers.store.load(10001).skip_until is None
+
+
+async def test_skip_uses_rescheduled_day_and_expires_before_next_lesson(bot, monkeypatch):
+    set_plugin_enabled("schedule", True)
+    user = profile()
+    user.table.courses.append(
+        user.table.courses[0].model_copy(update={"start_time": "14:00", "end_time": "15:35"})
+    )
+    handlers.store.save(user)
+    now = NOW
+    monkeypatch.setattr(handlers, "_now", lambda: now)
+
+    async def send(cmd):
+        bot.send.reset_mock()
+        await handle_event(bot, event(cmd, gid=None))
+        return bot.send.call_args.args[-1].data["text"]
+
+    await send("/调课 明天")
+    assert "自动取消" not in await send("/翘课")
+    now += timedelta(days=1)
+    assert "09:50 自动取消" in await send("/翘课")
+    now = now.replace(hour=9, minute=50)
+    assert "已取消翘课模式" not in await send("/取消翘课")
+    upcoming = await send("/翘课")
+    assert "下一节课" in upcoming and "15:35 自动取消" in upcoming
+    assert handlers.store.load(10001).skip_until == now.replace(hour=15, minute=35)
 
 
 async def test_private_file_segment_url_is_imported(bot, monkeypatch):
