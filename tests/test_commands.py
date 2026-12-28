@@ -62,7 +62,7 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     assert not await send("/导入课表")
     feature_gate.set_enabled("schedule", 100, True)
     assert "确认" in await send("#导入课表")
-    assert "两分钟" in await send("确认")
+    assert "5 分钟" in await send("确认")
     receipt = {"base64": base64.b64encode(ICS.encode()).decode()}
     monkeypatch.setattr(Bot, "get_group_file_url", AsyncMock(return_value={}), raising=False)
     monkeypatch.setattr(Bot, "get_file", AsyncMock(return_value=receipt), raising=False)
@@ -109,7 +109,7 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     moved = await send("/调课 9-7 9-9")
     assert "09-07" in moved and "09-09" in moved
     assert "没课" in await send("/今日课表")
-    assert "两分钟" in await send("/导入课表", gid=None)
+    assert "5 分钟" in await send("/导入课表", gid=None)
     segment = MessageSegment("file", {"file_id": "qq", "file": "new.ics"})
     assert not await send(segment, gid=None, uid=10002)
     assert "已导入" in await send(segment, gid=None)
@@ -118,6 +118,93 @@ async def test_group_private_upload_isolation_and_privacy(bot, monkeypatch):
     assert "/导入课表" in await send("/群课表")
     assert not await send("无关消息")
     assert not await send(segment)
+
+
+@pytest.fixture
+async def advance(monkeypatch):
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+
+    async def tick(seconds):
+        nonlocal now
+        now += seconds
+        # Let due timers run, followed by their asynchronous sends.
+        done = loop.create_future()
+        loop.call_soon(done.set_result, None)
+        await done
+        await asyncio.sleep(0)
+
+    return tick
+
+
+@pytest.mark.parametrize("stage", ["private", "confirm", "group", "retry"])
+async def test_import_expires_in_original_chat_and_ignores_late_files(bot, monkeypatch, advance, stage):
+    set_plugin_enabled("schedule", True)
+    feature_gate.set_enabled("schedule", 100, True)
+    gid = None if stage == "private" else 100
+    user = profile()
+    handlers.store.save(user)
+    receive = AsyncMock(side_effect=ValueError("课表无效"))
+    monkeypatch.setattr(handlers, "receive_file", receive)
+    upload = MessageSegment("file", {"file_id": "file", "file": "table.ics"})
+
+    await handle_event(bot, event("/导入课表", gid=gid))
+    if stage in ("group", "retry"):
+        await advance(299)
+        await handle_event(bot, event("确认"))
+    if stage == "retry":
+        await advance(299)
+        await handle_event(bot, event(upload))
+        assert "重发" in bot.send.call_args.args[-1].data["text"]
+        receive.reset_mock()
+    assert "5 分钟" in bot.send.call_args.args[-1].data["text"]
+    bot.send.reset_mock()
+
+    await advance(299)
+    bot.send.assert_not_called()
+    await advance(1)
+    bot.send.assert_awaited_once()
+    target, message = bot.send.call_args.args
+    assert target.user_id == user.user_id and getattr(target, "group_id", None) == gid
+    if gid:
+        assert bot.send.call_args.kwargs["at_sender"]
+    text = message.data["text"]
+    assert "5 分钟" in text and "取消" in text and "/导入课表" in text
+    assert ("没等到确认" if stage == "confirm" else "没收到课表") in text
+
+    await handle_event(bot, event("确认", gid=gid))
+    await handle_event(bot, event(upload, gid=gid))
+    await advance(300)
+    receive.assert_not_called()
+    bot.send.assert_awaited_once()
+    assert handlers.store.load(user.user_id) == user
+
+
+@pytest.mark.parametrize(
+    "action,reply",
+    [
+        ("取消", "不导"),
+        (MessageSegment("file", {"file_id": "file", "file": "table.ics"}), "已导入"),
+        ("/调课 下周一", "确认"),
+        (None, None),
+    ],
+)
+async def test_import_reminder_is_silent_after_other_actions(bot, monkeypatch, advance, action, reply):
+    set_plugin_enabled("schedule", True)
+    handlers.store.save(profile())
+    monkeypatch.setattr(handlers, "receive_file", AsyncMock(return_value=profile().table))
+    await handle_event(bot, event("/导入课表", gid=None))
+    await advance(299)
+    if action is None:
+        set_plugin_enabled("schedule", False)
+    else:
+        await handle_event(bot, event(action, gid=None))
+        assert reply in bot.send.call_args.args[-1].data["text"]
+    bot.send.reset_mock()
+    await advance(120)
+    await handle_event(bot, event("确认", gid=None))
+    bot.send.assert_not_called()
 
 
 async def test_group_file_url_and_failed_replacement_keep_owner_and_settings(bot, monkeypatch):

@@ -41,6 +41,7 @@ from .views import help_view, text_view
 
 Event = MessageEvent | GroupUploadNoticeEvent
 Session = tuple[int, str]
+_IMPORT_MINUTES = 5
 _PREFIXES = tuple(sorted(set(get_driver().config.command_start) | {"#", "/"}, key=len, reverse=True))
 _SIMPLE = {
     "导入课表",
@@ -81,6 +82,7 @@ class Pending:
 
 
 _pending: dict[Session, Pending] = {}
+_reminders: set[asyncio.Task[None]] = set()
 # Downloads may overlap across chats, but all sessions write to the same QQ profile.
 _imports: dict[int, object] = {}
 
@@ -91,10 +93,33 @@ def _cancel(key: Session) -> None:
         pending.timer.cancel()
 
 
-def _wait(key: Session, action: str, move=None, imported_at=None) -> None:
+def _wait_swap(key: Session, move: tuple[date, date], imported_at: datetime | None) -> None:
     _cancel(key)
     timer = asyncio.get_running_loop().call_later(120, _pending.pop, key, None)
-    _pending[key] = Pending(action, timer, move, imported_at)
+    _pending[key] = Pending("确认交换", timer, move, imported_at)
+
+
+def _wait_import(bot: Bot, event: Event, key: Session, action: str = "上传") -> None:
+    async def remind() -> None:
+        if key in _pending or not enabled(event):
+            return
+        missing = "等到确认" if action == "确认导入" else "收到课表"
+        text = f"{_IMPORT_MINUTES} 分钟没{missing}，这次导入先取消啦~\n准备好再发 /导入课表 吧！"
+        try:
+            await bot.send(event, MessageSegment.text(text), at_sender=True)
+        except (ActionFailed, ApiNotAvailable, NetworkError, asyncio.TimeoutError) as exc:
+            logger.warning("课表导入超时提醒发送失败：{}", type(exc).__name__)
+
+    def expire() -> None:
+        # Stop accepting files immediately, even if sending the reminder takes time.
+        del _pending[key]
+        task = asyncio.create_task(remind())
+        _reminders.add(task)
+        task.add_done_callback(_reminders.discard)
+
+    _cancel(key)
+    timer = asyncio.get_running_loop().call_later(_IMPORT_MINUTES * 60, expire)
+    _pending[key] = Pending(action, timer)
 
 
 def _now() -> datetime:
@@ -241,14 +266,14 @@ async def _group(
 
 async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     if command == "导入课表" and isinstance(event, GroupMessageEvent):
-        _wait(key, "确认导入")
-        return "群文件大家都能看到哦~ 确定要在这里导入吗？\n回复「确认」或「取消」"
+        _wait_import(bot, event, key, "确认导入")
+        return f"群文件大家都能看到哦~ 确定要在这里导入吗？\n{_IMPORT_MINUTES} 分钟内回复「确认」或「取消」"
     if command != "上传":
-        _wait(key, "上传")
+        _wait_import(bot, event, key)
         guide = (
             "" if isinstance(event, GroupMessageEvent) else "打开 XDYou → 日程表 → 右上角 ⋮ → 生成日历文件\n"
         )
-        return guide + "两分钟内把课表文件发给我就好啦~ 回复「取消」退出。"
+        return guide + f"{_IMPORT_MINUTES} 分钟内把课表文件发给我就好啦~ 回复「取消」退出。"
     _cancel(key)  # Snowluma can deliver both a file segment and a group upload notice.
     uid = event.user_id
     token = _imports[uid] = object()
@@ -278,8 +303,8 @@ async def _import(bot: Bot, event: Event, key: Session, command: str) -> str:
     if error:
         if key in _pending:
             return ""
-        _wait(key, "上传")
-        return f"{error}，直接重发一份试试吧~"
+        _wait_import(bot, event, key)
+        return f"{error}，{_IMPORT_MINUTES} 分钟内直接重发一份试试吧~"
     user = store.load(uid)
     user.replace(table, _now())
     store.save(user)
@@ -357,7 +382,7 @@ async def _handle(bot: Bot, event: Event, command: str, arg: str) -> None:
             try:
                 cal.move(source, target)
             except SwapRequired as exc:
-                _wait(key, "确认交换", (source, target), user.imported_at)
+                _wait_swap(key, (source, target), user.imported_at)
                 return await _respond(bot, event, str(exc))
             reply = f"挪好啦~ {source:%m-%d} 的课调到 {target:%m-%d} 啦！"
         elif command == "确认交换":
